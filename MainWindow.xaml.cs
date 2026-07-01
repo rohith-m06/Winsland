@@ -9,108 +9,145 @@ using System.Windows.Threading;
 
 namespace Winsland
 {
-    // Pure Application Level Priority Structure
-    public enum AppPriority
-    {
-        None = 0,        // System Idle / Hidden
-        PassiveStatus = 1, // Battery / Hardware updates 
-        ActiveMedia = 2    // Messaging / Spotify streams (High Pull Down Priority)
-    }
-
-    public enum IslandState
-    {
-        Hidden,
-        DropletHint,
-        ActivePill
-    }
+    public enum AppPriority { None = 0, PassiveStatus = 1, ActiveMedia = 2 }
+    public enum IslandState { Hidden, CeilingPeekMenu, ActivePill }
 
     public partial class MainWindow : Window
     {
         private PowerMonitor _powerMonitor;
-        private TextBlock? _islandStatusText;
+        private MediaMonitor _mediaMonitor;
+
         private IslandState _currentState = IslandState.Hidden;
-        private AppPriority _activeAppPriority = AppPriority.None;
+        private string _lastActiveAppId = "";
+        private string _lastTrackTitle = "";
+        private string _targetedSegment = "";
 
-        // Timers for tracking the interaction cycles without utilizing loops
-        private DispatcherTimer _hoverDwellTimer;
-        private DispatcherTimer _screenVisibilityCountdown;
+        private bool _isMediaActive = false;
+        private bool _isPowerActive = true;
+
+        private POINT _lastMousePoint;
+        private int _mouseStillTicks = 0;
+
         private DispatcherTimer _mouseCeilingPoller;
+        private DispatcherTimer _selectionDwellTimer;
+        private DispatcherTimer _screenVisibilityCountdown;
+        private DispatcherTimer _timelinePoller;
 
-        // Win32 Hooks
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x00000020;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
         [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT lpPoint);
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct POINT { public int X; public int Y; }
+        public struct POINT
+        {
+            public int X; public int Y;
+            public override bool Equals(object obj) => obj is POINT p && p.X == X && p.Y == Y;
+            public override int GetHashCode() => X.GetHashCode() ^ Y.GetHashCode();
+        }
 
         public MainWindow()
         {
             InitializeComponent();
-            _islandStatusText = FindName("IslandStatusText") as TextBlock;
             CenterIslandOnDisplay();
             SetupTimerArchitectures();
 
-            // UPDATED: Now receiving our rich data packet from your friend's backend engine
+            MediaView.LinkMediaMonitor(_mediaMonitor = new MediaMonitor((packet) =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var session = _mediaMonitor?.CurrentSession;
+                    string currentAppId = session?.SourceAppUserModelId ?? "";
+                    _isMediaActive = packet.IsPlaying;
+
+                    if (packet.IsPlaying)
+                    {
+                        BatteryView.Visibility = Visibility.Collapsed;
+                        MediaView.Visibility = Visibility.Visible;
+                        MediaView.UpdateMediaDetails(packet.Title, packet.Artist, packet.IsPlaying);
+
+                        SetIslandClickable(true);
+                        _timelinePoller.Start();
+
+                        if (currentAppId != _lastActiveAppId || packet.Title != _lastTrackTitle)
+                        {
+                            _lastActiveAppId = currentAppId;
+                            _lastTrackTitle = packet.Title;
+                            TriggerIslandEngagement(double.NaN, double.NaN, 5000);
+                        }
+                    }
+                }));
+            }));
+
             _powerMonitor = new PowerMonitor((packet) =>
             {
-                _activeAppPriority = AppPriority.PassiveStatus;
+                _isPowerActive = true;
+                SetIslandClickable(false);
+                _timelinePoller.Stop();
 
-                // 1. Evaluate the hardware layout packet and string configurations
-                if (packet.IsCharging)
-                {
-                    _islandStatusText!.Text = $"⚡ Charging {packet.BatteryPercentage}%";
-                    _islandStatusText!.Visibility = Visibility.Visible;
-                    TriggerIslandEngagement(140, 35, 3000); // Widens smoothly to hold text for 3 seconds
-                }
-                else
-                {
-                    _islandStatusText!.Text = $"🔋 Battery {packet.BatteryPercentage}%";
-                    _islandStatusText!.Visibility = Visibility.Visible;
-                    TriggerIslandEngagement(140, 35, 3000); // Shows discharge trace status for 3 seconds
-                }
+                MediaView.Visibility = Visibility.Collapsed;
+                BatteryView.Visibility = Visibility.Visible;
+                BatteryView.UpdatePowerDisplay(packet.IsCharging, packet.BatteryPercentage);
+
+                TriggerIslandEngagement(double.NaN, double.NaN, 3000);
             });
 
-            this.Loaded += (s, e) => {
-                this.Focus();
-                _mouseCeilingPoller.Start();
-                _powerMonitor.VerifyCurrentPowerState();
-            };
+            this.Loaded += (s, e) => { _mouseCeilingPoller.Start(); _powerMonitor.VerifyCurrentPowerState(); };
         }
 
         private void SetupTimerArchitectures()
         {
-            // 1. Mouse ceiling detector polling interval (fires lightly to check cursor position)
             _mouseCeilingPoller = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _mouseCeilingPoller.Tick += PollMouseCeilingIntersects;
 
-            // 2. Dwell filter buffer (150ms hover check to verify user intent)
-            _hoverDwellTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-            _hoverDwellTimer.Tick += (s, e) => {
-                _hoverDwellTimer.Stop();
-                _activeAppPriority = AppPriority.ActiveMedia;
-                TriggerIslandEngagement(220, 35, 4000); // Expand to dynamic interactive pill for 4 seconds
-            };
+            _selectionDwellTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _selectionDwellTimer.Tick += (s, e) => { _selectionDwellTimer.Stop(); ExecuteSegmentSelection(); };
 
-            // 3. Screen visibility lifespans countdown clock (DUPLICATE REMOVED CLEANLY)
             _screenVisibilityCountdown = new DispatcherTimer();
             _screenVisibilityCountdown.Tick += (s, e) => {
+                if (MediaView.IsUserDraggingSlider) return;
                 _screenVisibilityCountdown.Stop();
-
-                _islandStatusText!.Visibility = Visibility.Collapsed; // Hide the text line before retracting!
-
+                _timelinePoller.Stop();
+                BatteryView.Visibility = Visibility.Collapsed;
+                MediaView.Visibility = Visibility.Collapsed;
+                SetIslandClickable(false);
                 AnimateIslandTransform(-45, 35, 35);
                 _currentState = IslandState.Hidden;
-                _activeAppPriority = AppPriority.None;
+            };
+
+            _timelinePoller = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _timelinePoller.Tick += (s, e) => {
+                if (MediaView.IsUserDraggingSlider) return;
+                try
+                {
+                    var session = _mediaMonitor?.CurrentSession;
+                    if (session != null)
+                    {
+                        var timeline = session.GetTimelineProperties();
+                        if (timeline != null && timeline.EndTime.TotalSeconds > 0)
+                        {
+                            TimeSpan passed = DateTimeOffset.UtcNow - timeline.LastUpdatedTime;
+                            var pb = session.GetPlaybackInfo();
+                            bool isPlaying = pb != null && pb.PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+
+                            TimeSpan livePos = timeline.Position;
+                            if (isPlaying) livePos += passed;
+
+                            if (livePos > timeline.EndTime) livePos = timeline.EndTime;
+                            if (livePos < TimeSpan.Zero) livePos = TimeSpan.Zero;
+
+                            double pct = (livePos.TotalSeconds / timeline.EndTime.TotalSeconds) * 100;
+                            MediaView.UpdateTimelineUI(livePos, timeline.EndTime, pct);
+                        }
+                    }
+                }
+                catch { }
             };
         }
 
@@ -118,74 +155,229 @@ namespace Winsland
         {
             if (GetCursorPos(out POINT pt))
             {
-                double screenWidth = SystemParameters.PrimaryScreenWidth;
-                double middleZoneLeft = (screenWidth / 2) - 150;
-                double middleZoneRight = (screenWidth / 2) + 150;
+                var presentationSource = PresentationSource.FromVisual(this);
+                if (presentationSource != null)
+                {
+                    Matrix transformToDevice = presentationSource.CompositionTarget.TransformToDevice;
 
-                // Check if cursor hits the top 4 pixels explicitly inside the Middle Bezel Zone
-                if (pt.Y <= 4 && pt.X >= middleZoneLeft && pt.X <= middleZoneRight)
-                {
-                    if (_currentState == IslandState.Hidden)
+                    double windowLeftPhysical = this.Left * transformToDevice.M11;
+                    double windowWidthPhysical = this.Width * transformToDevice.M11;
+
+                    double windowCenterPhysical = windowLeftPhysical + (windowWidthPhysical / 2);
+
+                    // HIGH-PRECISION CORRIDOR RECOGNITION (Locked tight to camera bezel notch tracking line dimensions)
+                    double triggerZoneLeft = windowCenterPhysical - 60;
+                    double triggerZoneRight = windowCenterPhysical + 60;
+
+                    if (pt.Y <= 25 && pt.X >= triggerZoneLeft && pt.X <= triggerZoneRight)
                     {
-                        _currentState = IslandState.DropletHint;
-                        AnimateIslandTransform(-35, 45, 35); // Peek down a tiny droplet sliver hint
-                        _hoverDwellTimer.Start();
+                        if (_currentState == IslandState.Hidden)
+                        {
+                            if (pt.Equals(_lastMousePoint))
+                            {
+                                _mouseStillTicks++;
+                                if (_mouseStillTicks >= 30)
+                                {
+                                    _mouseStillTicks = 0;
+                                    ConfigureAndShowCeilingMenu();
+                                }
+                            }
+                            else _mouseStillTicks = 0;
+                        }
+                    }
+                    else
+                    {
+                        if (_currentState == IslandState.Hidden)
+                        {
+                            _mouseStillTicks = 0;
+                            SetIslandClickable(false);
+                        }
+                        else if (_currentState == IslandState.CeilingPeekMenu && pt.Y > 45)
+                        {
+                            _selectionDwellTimer.Stop();
+                            AnimateCeilingMenuTransform(-34, false);
+                            _currentState = IslandState.Hidden;
+                            _mouseStillTicks = 0;
+                            SetIslandClickable(false);
+                        }
                     }
                 }
-                else
-                {
-                    // If cursor breaks away before the 150ms threshold passes, retract immediately
-                    if (_currentState == IslandState.DropletHint)
-                    {
-                        _hoverDwellTimer.Stop();
-                        AnimateIslandTransform(-45, 35, 35);
-                        _currentState = IslandState.Hidden;
-                    }
-                }
+                _lastMousePoint = pt;
             }
+        }
+
+        private void ConfigureAndShowCeilingMenu()
+        {
+            _currentState = IslandState.CeilingPeekMenu;
+            if (_isPowerActive && _isMediaActive)
+            {
+                SegmentPower.Visibility = Visibility.Visible; SegmentMedia.Visibility = Visibility.Visible; MenuDivider.Visibility = Visibility.Visible;
+                CeilingSplitMenu.CornerRadius = new CornerRadius(0, 0, 16, 16);
+                SegmentPower.CornerRadius = new CornerRadius(0, 0, 0, 16); SegmentMedia.CornerRadius = new CornerRadius(0, 0, 16, 0);
+            }
+            else if (_isMediaActive)
+            {
+                SegmentPower.Visibility = Visibility.Collapsed; MenuDivider.Visibility = Visibility.Collapsed; SegmentMedia.Visibility = Visibility.Visible;
+                CeilingSplitMenu.CornerRadius = new CornerRadius(0, 0, 16, 16); SegmentMedia.CornerRadius = new CornerRadius(0, 0, 16, 16);
+            }
+            else
+            {
+                SegmentMedia.Visibility = Visibility.Collapsed; MenuDivider.Visibility = Visibility.Collapsed; SegmentPower.Visibility = Visibility.Visible;
+                CeilingSplitMenu.CornerRadius = new CornerRadius(0, 0, 16, 16); SegmentPower.CornerRadius = new CornerRadius(0, 0, 16, 16);
+            }
+
+            CeilingSplitMenu.Visibility = Visibility.Visible;
+            SetIslandClickable(true);
+            AnimateCeilingMenuTransform(0, true);
+        }
+
+        private void SegmentPower_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _targetedSegment = "POWER";
+            // FIXED: Added full explicit namespace paths to bypass System.Drawing collisions
+            SegmentPower.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x25, 0x00, 0xA2, 0xFF));
+            SegmentPower.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x60, 0x00, 0xA2, 0xFF));
+            SegmentPower.BorderThickness = new Thickness(1, 0, 1, 1);
+            _selectionDwellTimer.Stop(); _selectionDwellTimer.Start();
+        }
+
+        private void SegmentMedia_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _targetedSegment = "MEDIA";
+            // FIXED: Added full explicit namespace paths to bypass System.Drawing collisions
+            SegmentMedia.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x25, 0x00, 0xA2, 0xFF));
+            SegmentMedia.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x60, 0x00, 0xA2, 0xFF));
+            SegmentMedia.BorderThickness = new Thickness(1, 0, 1, 1);
+            _selectionDwellTimer.Stop(); _selectionDwellTimer.Start();
+        }
+
+        private void SegmentGeneric_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            var border = sender as Border;
+            if (border != null)
+            {
+                // FIXED: Explicitly mapping Brushes to System.Windows.Media path
+                border.Background = System.Windows.Media.Brushes.Transparent;
+                border.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                border.BorderThickness = new Thickness(0);
+            }
+            _selectionDwellTimer.Stop(); _targetedSegment = "";
+        }
+
+        private void ExecuteSegmentSelection()
+        {
+            string selectionToLaunch = _targetedSegment;
+            _currentState = IslandState.Hidden;
+            AnimateCeilingMenuTransform(-34, false);
+
+            var delayTrigger = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            delayTrigger.Tick += (s, e) => {
+                delayTrigger.Stop();
+                if (selectionToLaunch == "POWER")
+                {
+                    SetIslandClickable(false); _timelinePoller.Stop();
+                    MediaView.Visibility = Visibility.Collapsed; BatteryView.Visibility = Visibility.Visible;
+                    TriggerIslandEngagement(double.NaN, double.NaN, 5000);
+
+                    // Freeze cooldown locks if cursor is already stationary on the dashboard card bounds
+                    if (IslandCapsule.IsMouseOver) _screenVisibilityCountdown.Stop();
+                }
+                else if (selectionToLaunch == "MEDIA")
+                {
+                    BatteryView.Visibility = Visibility.Collapsed; MediaView.Visibility = Visibility.Visible;
+                    SetIslandClickable(true); _timelinePoller.Start();
+                    TriggerIslandEngagement(double.NaN, double.NaN, 7000);
+
+                    // Freeze cooldown locks if cursor is already stationary on the dashboard card bounds
+                    if (IslandCapsule.IsMouseOver) _screenVisibilityCountdown.Stop();
+                }
+            };
+            delayTrigger.Start();
+        }
+
+        // CURSOR PRESENCE SAFETY LOCKS
+        private void IslandCapsule_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (_currentState == IslandState.ActivePill)
+            {
+                _screenVisibilityCountdown.Stop(); // Freeze the auto-close fuse!
+            }
+        }
+
+        private void IslandCapsule_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (_currentState == IslandState.ActivePill)
+            {
+                if (MediaView.IsUserDraggingSlider) return;
+
+                // Restart the auto-close fuse when the user moves their mouse away
+                _screenVisibilityCountdown.Stop();
+                _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(3500);
+                _screenVisibilityCountdown.Start();
+            }
+        }
+
+        private void AnimateCeilingMenuTransform(double targetY, bool open)
+        {
+            ExponentialEase ease = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 4 };
+            DoubleAnimation anim = new DoubleAnimation(CeilingTranslation.Y, targetY, TimeSpan.FromMilliseconds(400)) { EasingFunction = ease };
+            if (!open) anim.Completed += (s, e) => { if (_currentState != IslandState.CeilingPeekMenu) CeilingSplitMenu.Visibility = Visibility.Collapsed; };
+            CeilingTranslation.BeginAnimation(TranslateTransform.YProperty, anim);
+        }
+
+        private void SetIslandClickable(bool clickable)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+            SetWindowLong(hwnd, GWL_EXSTYLE, clickable ? (exStyle & ~WS_EX_TRANSPARENT) : (exStyle | WS_EX_TRANSPARENT));
         }
 
         public void TriggerIslandEngagement(double targetWidth, double targetHeight, int activeLifespanMs)
         {
             _currentState = IslandState.ActivePill;
-
-            // Drop down smoothly onto the screen canvas (Y = 0) while sizing dimensions
             AnimateIslandTransform(0, targetWidth, targetHeight);
-
-            // Arm the countdown clock to manage automatic rollback
-            _screenVisibilityCountdown.Stop();
-            _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(activeLifespanMs);
-            _screenVisibilityCountdown.Start();
+            _screenVisibilityCountdown.Stop(); _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(activeLifespanMs); _screenVisibilityCountdown.Start();
         }
 
         private void AnimateIslandTransform(double targetY, double targetWidth, double targetHeight)
         {
-            // Bumping the exponent down to 4 makes the initial drop less aggressive
-            ExponentialEase ease = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 4 };
+            ElasticEase liquidBounce = new ElasticEase { Oscillations = 1, Springiness = 6, EasingMode = EasingMode.EaseOut };
+            ExponentialEase retractEase = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 4 };
+            IEasingFunction targetEase = (targetY == 0) ? (IEasingFunction)liquidBounce : (IEasingFunction)retractEase;
+            TimeSpan duration = TimeSpan.FromMilliseconds(850);
 
-            // Changing this from 400ms to 750ms slows down the physical drop cycle beautifully
-            TimeSpan duration = TimeSpan.FromMilliseconds(750);
-
-            DoubleAnimation yAnim = new DoubleAnimation(CapsuleTranslation.Y, targetY, duration) { EasingFunction = ease };
-            DoubleAnimation wAnim = new DoubleAnimation(IslandCapsule.Width, targetWidth, duration) { EasingFunction = ease };
-            DoubleAnimation hAnim = new DoubleAnimation(IslandCapsule.Height, targetHeight, duration) { EasingFunction = ease };
-
+            DoubleAnimation yAnim = new DoubleAnimation(CapsuleTranslation.Y, targetY, duration) { EasingFunction = targetEase };
             CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, yAnim);
-            IslandCapsule.BeginAnimation(Border.WidthProperty, wAnim);
-            IslandCapsule.BeginAnimation(Border.HeightProperty, hAnim);
+
+            if (double.IsNaN(targetHeight)) { IslandCapsule.BeginAnimation(Border.HeightProperty, null); IslandCapsule.Height = double.NaN; }
+            else
+            {
+                double cH = double.IsNaN(IslandCapsule.Height) ? IslandCapsule.ActualHeight : IslandCapsule.Height;
+                DoubleAnimation hAnim = new DoubleAnimation(cH, targetHeight, duration) { EasingFunction = targetEase };
+                IslandCapsule.BeginAnimation(Border.HeightProperty, hAnim);
+            }
+
+            if (double.IsNaN(targetWidth)) { IslandCapsule.BeginAnimation(Border.WidthProperty, null); IslandCapsule.Width = double.NaN; }
+            else
+            {
+                double cW = double.IsNaN(IslandCapsule.Width) ? IslandCapsule.ActualWidth : IslandCapsule.Width;
+                DoubleAnimation wAnim = new DoubleAnimation(cW, targetWidth, duration) { EasingFunction = targetEase };
+                IslandCapsule.BeginAnimation(Border.WidthProperty, wAnim);
+            }
         }
+
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            int extendedStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-            SetWindowLong(hwnd, GWL_EXSTYLE, extendedStyle | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
+            int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
         }
 
         private void CenterIslandOnDisplay()
         {
-            this.Top = 0;
-            this.Left = (SystemParameters.PrimaryScreenWidth / 2) - (this.Width / 2);
+            this.Top = 0; this.Left = (SystemParameters.PrimaryScreenWidth / 2) - (this.Width / 2);
         }
     }
 }
