@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Windows.Storage.Streams;
 
@@ -14,10 +15,16 @@ namespace Winsland
     {
         public bool IsUserDraggingSlider { get; private set; } = false;
         private MediaMonitor? _monitorReference;
+        private DoubleAnimation? _marqueeAnimation;
+        private string _renderedMarqueeText = "";
+        private bool _isMarqueeRunning = false;
+
+        public bool IsDetailedModeActive => FullPostcardView.Visibility == Visibility.Visible;
 
         public MediaCapsule()
         {
             InitializeComponent();
+            this.SizeChanged += (s, e) => ResetMarqueeAnimation(forceRestart: false);
         }
 
         public void LinkMediaMonitor(MediaMonitor monitor)
@@ -25,12 +32,31 @@ namespace Winsland
             _monitorReference = monitor;
         }
 
-        // Updated details method to pull, unpack, and assign real thumbnail images
         public async void UpdateMediaDetails(string title, string artist, bool isPlaying)
         {
-            IslandMediaText.Text = string.IsNullOrEmpty(title) ? "Active Video Stream" : title;
-            IslandArtistText.Text = string.IsNullOrEmpty(artist) ? "Unknown Channel Source" : artist;
-            BtnPlayPause.Content = isPlaying ? "⏸" : "▶";
+            string finalTitle = string.IsNullOrEmpty(title) ? "Active Video Stream" : title;
+            string finalArtist = string.IsNullOrEmpty(artist) ? "Unknown Channel" : artist;
+            string playToken = isPlaying ? "⏸" : "▶";
+
+            string upperTitle = finalTitle.ToUpper();
+            if (upperTitle.StartsWith("AD ") || upperTitle.Contains("ADVERTISEMENT") || finalTitle == "Advertisement")
+            {
+                return;
+            }
+
+            IslandMediaText.Text = finalTitle;
+            IslandArtistText.Text = finalArtist;
+            BtnPostcardPlayPause.Content = playToken;
+            BtnPillPlayPause.Content = playToken;
+
+            string targetMarqueeString = string.IsNullOrEmpty(artist) ? finalTitle : $"{finalTitle}  •  {finalArtist}";
+
+            if (_renderedMarqueeText != targetMarqueeString)
+            {
+                _renderedMarqueeText = targetMarqueeString;
+                TxtPillTitle.Text = _renderedMarqueeText;
+                ResetMarqueeAnimation(forceRestart: true);
+            }
 
             var session = _monitorReference?.CurrentSession;
             if (session != null)
@@ -41,7 +67,6 @@ namespace Winsland
                 else if (appId.Contains("VLC")) TxtPlatformSource.Text = "🎬 VLC MEDIA PLAYER";
                 else TxtPlatformSource.Text = $"📦 SOURCE: {appId}";
 
-                // NEW: Request a clean read snapshot data packet pull
                 try
                 {
                     var mediaProps = await session.TryGetMediaPropertiesAsync();
@@ -51,7 +76,7 @@ namespace Winsland
                     }
                     else
                     {
-                        ImgThumbnail.Source = null; // Clear if no graphic exists
+                        ImgThumbnail.Source = null;
                     }
                 }
                 catch
@@ -61,7 +86,42 @@ namespace Winsland
             }
         }
 
-        // NEW ASYNCHRONOUS BITMAP BYTE CONVERTER PIPELINE
+        private void ResetMarqueeAnimation(bool forceRestart)
+        {
+            if (!forceRestart && _isMarqueeRunning)
+            {
+                return;
+            }
+
+            TxtPillTitle.BeginAnimation(Canvas.LeftProperty, null);
+            _isMarqueeRunning = false;
+            this.UpdateLayout();
+
+            double canvasWidth = MarqueeCanvas.ActualWidth;
+            double textWidth = TxtPillTitle.ActualWidth;
+
+            if (textWidth > canvasWidth && canvasWidth > 0)
+            {
+                // FIXED MARQUEE DIRECTION ENGINE
+                // Starting text slightly pushed inside (From = 15) and sliding continuously leftward.
+                // AutoReverse is disabled (false) so it never scrolls backwards. Instead, it resets seamlessly to loop.
+                _marqueeAnimation = new DoubleAnimation
+                {
+                    From = 15,
+                    To = -(textWidth + 10),
+                    Duration = TimeSpan.FromSeconds(14),
+                    AutoReverse = false,
+                    RepeatBehavior = RepeatBehavior.Forever
+                };
+                TxtPillTitle.BeginAnimation(Canvas.LeftProperty, _marqueeAnimation);
+                _isMarqueeRunning = true;
+            }
+            else
+            {
+                Canvas.SetLeft(TxtPillTitle, 0);
+            }
+        }
+
         private async Task LoadThumbnailAsync(IRandomAccessStreamReference thumbRef)
         {
             try
@@ -70,18 +130,16 @@ namespace Winsland
                 {
                     using (MemoryStream memStream = new MemoryStream())
                     {
-                        // Copy the WinRT native stream data structure parameters out onto a standard memory buffer loop
                         await stream.AsStreamForRead().CopyToAsync(memStream);
                         memStream.Position = 0;
 
                         BitmapImage bitmap = new BitmapImage();
                         bitmap.BeginInit();
                         bitmap.StreamSource = memStream;
-                        bitmap.CacheOption = BitmapCacheOption.OnLoad; // Keep bytes cached safe in graphics buffer storage
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
                         bitmap.EndInit();
-                        bitmap.Freeze(); // Freeze context threads to allow multi-window thread access
+                        bitmap.Freeze();
 
-                        // Assign the generated bitmap directly over the XAML display container image control
                         ImgThumbnail.Source = bitmap;
                     }
                 }
@@ -94,6 +152,7 @@ namespace Winsland
 
         public void UpdateTimelineUI(TimeSpan position, TimeSpan endTime, double percentage)
         {
+            if (IsUserDraggingSlider) return;
             MediaTimelineSlider.Value = percentage;
             TxtCurrentTime.Text = FormatTimeSpan(position);
             TxtTotalTime.Text = FormatTimeSpan(endTime);
@@ -103,6 +162,67 @@ namespace Winsland
         {
             if (ts.TotalHours >= 1) return ts.ToString(@"h\:mm\:ss");
             return ts.ToString(@"mm\:ss");
+        }
+
+        public void ApplyInterfaceState(bool showDetailedPostcard)
+        {
+            if (showDetailedPostcard)
+            {
+                SleekPillView.Visibility = Visibility.Collapsed;
+                FullPostcardView.Visibility = Visibility.Visible;
+                this.Width = 360;
+                MasterMediaGrid.Width = 360;
+            }
+            else
+            {
+                FullPostcardView.Visibility = Visibility.Collapsed;
+                SleekPillView.Visibility = Visibility.Visible;
+                this.Width = 260;
+                MasterMediaGrid.Width = 260;
+                ResetMarqueeAnimation(forceRestart: false);
+            }
+        }
+
+        private void MasterMediaGrid_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!IsDetailedModeActive)
+            {
+                if (Window.GetWindow(this) is MainWindow mainWin)
+                {
+                    mainWin.ExecutePillToPostcardMorph();
+                }
+            }
+        }
+
+        private async void BtnPlayPause_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (_monitorReference?.CurrentSession != null)
+                await _monitorReference.CurrentSession.TryTogglePlayPauseAsync();
+        }
+
+        private async void BtnBack10s_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            var session = _monitorReference?.CurrentSession;
+            if (session != null)
+            {
+                var timeline = session.GetTimelineProperties();
+                TimeSpan newPos = timeline.Position - TimeSpan.FromSeconds(10);
+                await session.TryChangePlaybackPositionAsync(newPos.TotalSeconds < 0 ? 0 : newPos.Ticks);
+            }
+        }
+
+        private async void BtnForward10s_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            var session = _monitorReference?.CurrentSession;
+            if (session != null)
+            {
+                var timeline = session.GetTimelineProperties();
+                TimeSpan newPos = timeline.Position + TimeSpan.FromSeconds(10);
+                await session.TryChangePlaybackPositionAsync(newPos > timeline.EndTime ? timeline.EndTime.Ticks : newPos.Ticks);
+            }
         }
 
         private async void Slider_PreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -140,34 +260,6 @@ namespace Winsland
                 }
             }
             IsUserDraggingSlider = false;
-        }
-
-        private async void BtnPlayPause_Click(object sender, RoutedEventArgs e)
-        {
-            if (_monitorReference?.CurrentSession != null)
-                await _monitorReference.CurrentSession.TryTogglePlayPauseAsync();
-        }
-
-        private async void BtnBack10s_Click(object sender, RoutedEventArgs e)
-        {
-            var session = _monitorReference?.CurrentSession;
-            if (session != null)
-            {
-                var timeline = session.GetTimelineProperties();
-                TimeSpan newPos = timeline.Position - TimeSpan.FromSeconds(10);
-                await session.TryChangePlaybackPositionAsync(newPos.TotalSeconds < 0 ? 0 : newPos.Ticks);
-            }
-        }
-
-        private async void BtnForward10s_Click(object sender, RoutedEventArgs e)
-        {
-            var session = _monitorReference?.CurrentSession;
-            if (session != null)
-            {
-                var timeline = session.GetTimelineProperties();
-                TimeSpan newPos = timeline.Position + TimeSpan.FromSeconds(10);
-                await session.TryChangePlaybackPositionAsync(newPos > timeline.EndTime ? timeline.EndTime.Ticks : newPos.Ticks);
-            }
         }
     }
 }

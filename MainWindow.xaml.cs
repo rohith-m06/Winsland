@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -58,32 +59,68 @@ namespace Winsland
             CenterIslandOnDisplay();
             SetupTimerArchitectures();
 
-            MediaView.LinkMediaMonitor(_mediaMonitor = new MediaMonitor((packet) =>
+            _mediaMonitor = new MediaMonitor(packet =>
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    dynamic p = packet;
                     var session = _mediaMonitor?.CurrentSession;
                     string currentAppId = session?.SourceAppUserModelId ?? "";
-                    _isMediaActive = packet.IsPlaying;
 
-                    if (packet.IsPlaying)
+                    _isMediaActive = (session != null);
+
+                    string titleStr = ((string)p.Title);
+                    string upperTitle = titleStr.ToUpper();
+
+                    if (upperTitle.StartsWith("AD ") || upperTitle.Contains("ADVERTISEMENT") || titleStr == "Advertisement")
+                    {
+                        return;
+                    }
+
+                    string cleanedTitle = Regex.Replace(titleStr, @"^\(\d+\)\s*", "").Trim().ToUpper();
+                    if (cleanedTitle == "YOUTUBE" || cleanedTitle == "HOME - YOUTUBE" || cleanedTitle == "SUBSCRIPTIONS - YOUTUBE")
+                    {
+                        return;
+                    }
+
+                    // FIXED YOUTUBE LIVE & PREVIEW FILTER ROUTINE
+                    if (session != null)
+                    {
+                        var timeline = session.GetTimelineProperties();
+                        // If it has no duration AND it isn't actively playing, it's a home preview -> Block it.
+                        // If it has no duration but p.IsPlaying is TRUE, it's a live YouTube stream -> Let it pass!
+                        if ((timeline == null || timeline.EndTime.TotalSeconds <= 0) && !p.IsPlaying)
+                        {
+                            return;
+                        }
+                    }
+
+                    if (p.IsPlaying)
                     {
                         BatteryView.Visibility = Visibility.Collapsed;
                         MediaView.Visibility = Visibility.Visible;
-                        MediaView.UpdateMediaDetails(packet.Title, packet.Artist, packet.IsPlaying);
+                        MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying);
 
                         SetIslandClickable(true);
                         _timelinePoller.Start();
 
-                        if (currentAppId != _lastActiveAppId || packet.Title != _lastTrackTitle)
+                        if (currentAppId != _lastActiveAppId || p.Title != _lastTrackTitle)
                         {
                             _lastActiveAppId = currentAppId;
-                            _lastTrackTitle = packet.Title;
-                            TriggerIslandEngagement(double.NaN, double.NaN, 5000);
+                            _lastTrackTitle = p.Title;
+
+                            MediaView.ApplyInterfaceState(showDetailedPostcard: true);
+                            TriggerIslandEngagement(360, double.NaN, 6000);
                         }
                     }
+                    else
+                    {
+                        MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying);
+                    }
                 }));
-            }));
+            });
+
+            MediaView.LinkMediaMonitor(_mediaMonitor);
 
             _powerMonitor = new PowerMonitor((packet) =>
             {
@@ -101,17 +138,42 @@ namespace Winsland
             this.Loaded += (s, e) => { _mouseCeilingPoller.Start(); _powerMonitor.VerifyCurrentPowerState(); };
         }
 
+        public void ExecutePillToPostcardMorph()
+        {
+            CubicEase softCurve = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            DoubleAnimation slideUpAnim = new DoubleAnimation(CapsuleTranslation.Y, -40, TimeSpan.FromMilliseconds(180)) { EasingFunction = softCurve };
+
+            slideUpAnim.Completed += (s, e) =>
+            {
+                MediaView.ApplyInterfaceState(showDetailedPostcard: true);
+                _currentState = IslandState.ActivePill;
+                AnimateIslandTransform(0, 360, double.NaN);
+
+                _screenVisibilityCountdown.Stop();
+                _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(8000);
+                _screenVisibilityCountdown.Start();
+            };
+
+            CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, slideUpAnim);
+        }
+
         private void SetupTimerArchitectures()
         {
             _mouseCeilingPoller = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _mouseCeilingPoller.Tick += PollMouseCeilingIntersects;
 
-            _selectionDwellTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _selectionDwellTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
             _selectionDwellTimer.Tick += (s, e) => { _selectionDwellTimer.Stop(); ExecuteSegmentSelection(); };
 
             _screenVisibilityCountdown = new DispatcherTimer();
             _screenVisibilityCountdown.Tick += (s, e) => {
                 if (MediaView.IsUserDraggingSlider) return;
+                if (IslandCapsule.IsMouseOver)
+                {
+                    _screenVisibilityCountdown.Stop();
+                    return;
+                }
+
                 _screenVisibilityCountdown.Stop();
                 _timelinePoller.Stop();
                 BatteryView.Visibility = Visibility.Collapsed;
@@ -130,7 +192,7 @@ namespace Winsland
                     if (session != null)
                     {
                         var timeline = session.GetTimelineProperties();
-                        if (timeline != null && timeline.EndTime.TotalSeconds > 0)
+                        if (timeline != null)
                         {
                             TimeSpan passed = DateTimeOffset.UtcNow - timeline.LastUpdatedTime;
                             var pb = session.GetPlaybackInfo();
@@ -139,11 +201,19 @@ namespace Winsland
                             TimeSpan livePos = timeline.Position;
                             if (isPlaying) livePos += passed;
 
-                            if (livePos > timeline.EndTime) livePos = timeline.EndTime;
-                            if (livePos < TimeSpan.Zero) livePos = TimeSpan.Zero;
-
-                            double pct = (livePos.TotalSeconds / timeline.EndTime.TotalSeconds) * 100;
-                            MediaView.UpdateTimelineUI(livePos, timeline.EndTime, pct);
+                            // Handle normal timeline boundaries if it isn't an unbounding Live Stream
+                            if (timeline.EndTime.TotalSeconds > 0)
+                            {
+                                if (livePos > timeline.EndTime) livePos = timeline.EndTime;
+                                if (livePos < TimeSpan.Zero) livePos = TimeSpan.Zero;
+                                double pct = (livePos.TotalSeconds / timeline.EndTime.TotalSeconds) * 100;
+                                MediaView.UpdateTimelineUI(livePos, timeline.EndTime, pct);
+                            }
+                            else
+                            {
+                                // If it is a Live Stream, track active duration accumulation safely
+                                MediaView.UpdateTimelineUI(livePos, TimeSpan.Zero, 100);
+                            }
                         }
                     }
                 }
@@ -162,10 +232,8 @@ namespace Winsland
 
                     double windowLeftPhysical = this.Left * transformToDevice.M11;
                     double windowWidthPhysical = this.Width * transformToDevice.M11;
-
                     double windowCenterPhysical = windowLeftPhysical + (windowWidthPhysical / 2);
 
-                    // HIGH-PRECISION CORRIDOR RECOGNITION (Locked tight to camera bezel notch tracking line dimensions)
                     double triggerZoneLeft = windowCenterPhysical - 60;
                     double triggerZoneRight = windowCenterPhysical + 60;
 
@@ -176,13 +244,13 @@ namespace Winsland
                             if (pt.Equals(_lastMousePoint))
                             {
                                 _mouseStillTicks++;
-                                if (_mouseStillTicks >= 30)
+                                if (_mouseStillTicks >= 8)
                                 {
                                     _mouseStillTicks = 0;
                                     ConfigureAndShowCeilingMenu();
                                 }
                             }
-                            else _mouseStillTicks = 0;
+                            else _lastMousePoint = pt;
                         }
                     }
                     else
@@ -234,7 +302,6 @@ namespace Winsland
         private void SegmentPower_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
             _targetedSegment = "POWER";
-            // FIXED: Added full explicit namespace paths to bypass System.Drawing collisions
             SegmentPower.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x25, 0x00, 0xA2, 0xFF));
             SegmentPower.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x60, 0x00, 0xA2, 0xFF));
             SegmentPower.BorderThickness = new Thickness(1, 0, 1, 1);
@@ -244,7 +311,6 @@ namespace Winsland
         private void SegmentMedia_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
             _targetedSegment = "MEDIA";
-            // FIXED: Added full explicit namespace paths to bypass System.Drawing collisions
             SegmentMedia.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x25, 0x00, 0xA2, 0xFF));
             SegmentMedia.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x60, 0x00, 0xA2, 0xFF));
             SegmentMedia.BorderThickness = new Thickness(1, 0, 1, 1);
@@ -256,7 +322,6 @@ namespace Winsland
             var border = sender as Border;
             if (border != null)
             {
-                // FIXED: Explicitly mapping Brushes to System.Windows.Media path
                 border.Background = System.Windows.Media.Brushes.Transparent;
                 border.BorderBrush = System.Windows.Media.Brushes.Transparent;
                 border.BorderThickness = new Thickness(0);
@@ -279,28 +344,27 @@ namespace Winsland
                     MediaView.Visibility = Visibility.Collapsed; BatteryView.Visibility = Visibility.Visible;
                     TriggerIslandEngagement(double.NaN, double.NaN, 5000);
 
-                    // Freeze cooldown locks if cursor is already stationary on the dashboard card bounds
                     if (IslandCapsule.IsMouseOver) _screenVisibilityCountdown.Stop();
                 }
                 else if (selectionToLaunch == "MEDIA")
                 {
                     BatteryView.Visibility = Visibility.Collapsed; MediaView.Visibility = Visibility.Visible;
                     SetIslandClickable(true); _timelinePoller.Start();
-                    TriggerIslandEngagement(double.NaN, double.NaN, 7000);
 
-                    // Freeze cooldown locks if cursor is already stationary on the dashboard card bounds
+                    MediaView.ApplyInterfaceState(showDetailedPostcard: false);
+                    TriggerIslandEngagement(260, double.NaN, 7000);
+
                     if (IslandCapsule.IsMouseOver) _screenVisibilityCountdown.Stop();
                 }
             };
             delayTrigger.Start();
         }
 
-        // CURSOR PRESENCE SAFETY LOCKS
         private void IslandCapsule_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
             if (_currentState == IslandState.ActivePill)
             {
-                _screenVisibilityCountdown.Stop(); // Freeze the auto-close fuse!
+                _screenVisibilityCountdown.Stop();
             }
         }
 
@@ -310,7 +374,6 @@ namespace Winsland
             {
                 if (MediaView.IsUserDraggingSlider) return;
 
-                // Restart the auto-close fuse when the user moves their mouse away
                 _screenVisibilityCountdown.Stop();
                 _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(3500);
                 _screenVisibilityCountdown.Start();
@@ -319,8 +382,8 @@ namespace Winsland
 
         private void AnimateCeilingMenuTransform(double targetY, bool open)
         {
-            ExponentialEase ease = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 4 };
-            DoubleAnimation anim = new DoubleAnimation(CeilingTranslation.Y, targetY, TimeSpan.FromMilliseconds(400)) { EasingFunction = ease };
+            CubicEase softEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+            DoubleAnimation anim = new DoubleAnimation(CeilingTranslation.Y, targetY, TimeSpan.FromMilliseconds(500)) { EasingFunction = softEase };
             if (!open) anim.Completed += (s, e) => { if (_currentState != IslandState.CeilingPeekMenu) CeilingSplitMenu.Visibility = Visibility.Collapsed; };
             CeilingTranslation.BeginAnimation(TranslateTransform.YProperty, anim);
         }
@@ -342,19 +405,17 @@ namespace Winsland
 
         private void AnimateIslandTransform(double targetY, double targetWidth, double targetHeight)
         {
-            ElasticEase liquidBounce = new ElasticEase { Oscillations = 1, Springiness = 6, EasingMode = EasingMode.EaseOut };
-            ExponentialEase retractEase = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 4 };
-            IEasingFunction targetEase = (targetY == 0) ? (IEasingFunction)liquidBounce : (IEasingFunction)retractEase;
-            TimeSpan duration = TimeSpan.FromMilliseconds(850);
+            CubicEase liquidDropletEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan duration = TimeSpan.FromMilliseconds(950);
 
-            DoubleAnimation yAnim = new DoubleAnimation(CapsuleTranslation.Y, targetY, duration) { EasingFunction = targetEase };
+            DoubleAnimation yAnim = new DoubleAnimation(CapsuleTranslation.Y, targetY, duration) { EasingFunction = liquidDropletEase };
             CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, yAnim);
 
             if (double.IsNaN(targetHeight)) { IslandCapsule.BeginAnimation(Border.HeightProperty, null); IslandCapsule.Height = double.NaN; }
             else
             {
                 double cH = double.IsNaN(IslandCapsule.Height) ? IslandCapsule.ActualHeight : IslandCapsule.Height;
-                DoubleAnimation hAnim = new DoubleAnimation(cH, targetHeight, duration) { EasingFunction = targetEase };
+                DoubleAnimation hAnim = new DoubleAnimation(cH, targetHeight, duration) { EasingFunction = liquidDropletEase };
                 IslandCapsule.BeginAnimation(Border.HeightProperty, hAnim);
             }
 
@@ -362,7 +423,7 @@ namespace Winsland
             else
             {
                 double cW = double.IsNaN(IslandCapsule.Width) ? IslandCapsule.ActualWidth : IslandCapsule.Width;
-                DoubleAnimation wAnim = new DoubleAnimation(cW, targetWidth, duration) { EasingFunction = targetEase };
+                DoubleAnimation wAnim = new DoubleAnimation(cW, targetWidth, duration) { EasingFunction = liquidDropletEase };
                 IslandCapsule.BeginAnimation(Border.WidthProperty, wAnim);
             }
         }
