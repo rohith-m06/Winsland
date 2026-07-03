@@ -32,6 +32,13 @@ namespace Winsland
             _monitorReference = monitor;
         }
 
+        public void ForceCapsuleCollapse()
+        {
+            TxtPillTitle.BeginAnimation(Canvas.LeftProperty, null);
+            _isMarqueeRunning = false;
+            _renderedMarqueeText = "";
+        }
+
         public async void UpdateMediaDetails(string title, string artist, bool isPlaying)
         {
             string finalTitle = string.IsNullOrEmpty(title) ? "Active Video Stream" : title;
@@ -64,7 +71,6 @@ namespace Winsland
                 string appId = session.SourceAppUserModelId.ToUpper();
                 if (appId.Contains("CHROME")) TxtPlatformSource.Text = "🌐 GOOGLE CHROME STREAM";
                 else if (appId.Contains("SPOTIFY")) TxtPlatformSource.Text = "🎵 SPOTIFY CLIENT AUDIO";
-                else if (appId.Contains("VLC")) TxtPlatformSource.Text = "🎬 VLC MEDIA PLAYER";
                 else TxtPlatformSource.Text = $"📦 SOURCE: {appId}";
 
                 try
@@ -100,11 +106,13 @@ namespace Winsland
             double canvasWidth = MarqueeCanvas.ActualWidth;
             double textWidth = TxtPillTitle.ActualWidth;
 
+            if (this.Visibility != Visibility.Visible || FullPostcardView.Visibility == Visibility.Visible)
+            {
+                return;
+            }
+
             if (textWidth > canvasWidth && canvasWidth > 0)
             {
-                // FIXED MARQUEE DIRECTION ENGINE
-                // Starting text slightly pushed inside (From = 15) and sliding continuously leftward.
-                // AutoReverse is disabled (false) so it never scrolls backwards. Instead, it resets seamlessly to loop.
                 _marqueeAnimation = new DoubleAnimation
                 {
                     From = 15,
@@ -152,7 +160,7 @@ namespace Winsland
 
         public void UpdateTimelineUI(TimeSpan position, TimeSpan endTime, double percentage)
         {
-            if (IsUserDraggingSlider) return;
+            if (IsUserDraggingSlider || !IsDetailedModeActive) return;
             MediaTimelineSlider.Value = percentage;
             TxtCurrentTime.Text = FormatTimeSpan(position);
             TxtTotalTime.Text = FormatTimeSpan(endTime);
@@ -172,6 +180,7 @@ namespace Winsland
                 FullPostcardView.Visibility = Visibility.Visible;
                 this.Width = 360;
                 MasterMediaGrid.Width = 360;
+                ResetMarqueeAnimation(forceRestart: true);
             }
             else
             {
@@ -179,7 +188,7 @@ namespace Winsland
                 SleekPillView.Visibility = Visibility.Visible;
                 this.Width = 260;
                 MasterMediaGrid.Width = 260;
-                ResetMarqueeAnimation(forceRestart: false);
+                ResetMarqueeAnimation(forceRestart: true);
             }
         }
 

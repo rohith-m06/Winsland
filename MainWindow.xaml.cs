@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -83,34 +84,44 @@ namespace Winsland
                         return;
                     }
 
-                    // FIXED YOUTUBE LIVE & PREVIEW FILTER ROUTINE
                     if (session != null)
                     {
                         var timeline = session.GetTimelineProperties();
-                        // If it has no duration AND it isn't actively playing, it's a home preview -> Block it.
-                        // If it has no duration but p.IsPlaying is TRUE, it's a live YouTube stream -> Let it pass!
                         if ((timeline == null || timeline.EndTime.TotalSeconds <= 0) && !p.IsPlaying)
                         {
                             return;
                         }
                     }
 
+                    if (IslandCapsule.IsMouseOver || MediaView.IsUserDraggingSlider)
+                    {
+                        MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying);
+                        return;
+                    }
+
                     if (p.IsPlaying)
                     {
+                        // HIDE SEMICIRCLE: Pull notch out of the view spectrum immediately on tracking alerts
+                        ExecuteNotchRetract(instantly: true);
+
                         BatteryView.Visibility = Visibility.Collapsed;
                         MediaView.Visibility = Visibility.Visible;
                         MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying);
 
-                        SetIslandClickable(true);
-                        _timelinePoller.Start();
+                        _timelinePoller.Stop();
+                        _timelinePoller.Start(); // Re-engage tracking clock metrics
 
                         if (currentAppId != _lastActiveAppId || p.Title != _lastTrackTitle)
                         {
                             _lastActiveAppId = currentAppId;
                             _lastTrackTitle = p.Title;
 
-                            MediaView.ApplyInterfaceState(showDetailedPostcard: true);
-                            TriggerIslandEngagement(360, double.NaN, 6000);
+                            MediaView.ApplyInterfaceState(showDetailedPostcard: false);
+
+                            MediaView.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                            double cleanWidth = Math.Max(260, MediaView.DesiredSize.Width + 32);
+
+                            TriggerIslandEngagement(cleanWidth, double.NaN, 6000);
                         }
                     }
                     else
@@ -124,30 +135,64 @@ namespace Winsland
 
             _powerMonitor = new PowerMonitor((packet) =>
             {
-                _isPowerActive = true;
-                SetIslandClickable(false);
-                _timelinePoller.Stop();
+                bool explicitlyShouldAlert = packet.IsCharging || packet.BatteryPercentage <= 20;
+                _isPowerActive = explicitlyShouldAlert;
 
-                MediaView.Visibility = Visibility.Collapsed;
-                BatteryView.Visibility = Visibility.Visible;
-                BatteryView.UpdatePowerDisplay(packet.IsCharging, packet.BatteryPercentage);
+                if (explicitlyShouldAlert)
+                {
+                    _timelinePoller.Stop();
+                    ExecuteNotchRetract(instantly: true); // Force hide semicircle notch
 
-                TriggerIslandEngagement(double.NaN, double.NaN, 3000);
+                    MediaView.Visibility = Visibility.Collapsed;
+                    BatteryView.Visibility = Visibility.Visible;
+                    BatteryView.UpdatePowerDisplay(packet.IsCharging, packet.BatteryPercentage);
+
+                    BatteryView.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                    double cleanWidth = Math.Max(230, BatteryView.DesiredSize.Width + 32);
+
+                    TriggerIslandEngagement(cleanWidth, double.NaN, 4000);
+                }
             });
 
             this.Loaded += (s, e) => { _mouseCeilingPoller.Start(); _powerMonitor.VerifyCurrentPowerState(); };
         }
 
+        private void IslandCapsule_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            CapsuleScale.CenterX = e.NewSize.Width / 2.0;
+            CapsuleScale.CenterY = e.NewSize.Height / 2.0;
+        }
+
+        private void IslandCapsule_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (_currentState == IslandState.ActivePill && MediaView.Visibility == Visibility.Visible && !MediaView.IsDetailedModeActive)
+            {
+                e.Handled = true;
+                ExecutePillToPostcardMorph();
+            }
+        }
+
         public void ExecutePillToPostcardMorph()
         {
+            CapsuleScale.ScaleX = 0.6;
+            CapsuleScale.ScaleY = 1.3;
+
+            CubicEase snapEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+            DoubleAnimation restoreX = new DoubleAnimation(0.6, 1.0, TimeSpan.FromMilliseconds(500)) { EasingFunction = snapEase };
+            DoubleAnimation restoreY = new DoubleAnimation(1.3, 1.0, TimeSpan.FromMilliseconds(500)) { EasingFunction = snapEase };
+
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, restoreX);
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, restoreY);
+
             CubicEase softCurve = new CubicEase { EasingMode = EasingMode.EaseInOut };
-            DoubleAnimation slideUpAnim = new DoubleAnimation(CapsuleTranslation.Y, -40, TimeSpan.FromMilliseconds(180)) { EasingFunction = softCurve };
+            DoubleAnimation slideUpAnim = new DoubleAnimation(CapsuleTranslation.Y, -55, TimeSpan.FromMilliseconds(220)) { EasingFunction = softCurve };
 
             slideUpAnim.Completed += (s, e) =>
             {
+                ExecuteNotchRetract(instantly: true); // Ensure notch stays hidden when expanding
                 MediaView.ApplyInterfaceState(showDetailedPostcard: true);
                 _currentState = IslandState.ActivePill;
-                AnimateIslandTransform(0, 360, double.NaN);
+                AnimateIslandTransform(0, 370, double.NaN);
 
                 _screenVisibilityCountdown.Stop();
                 _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(8000);
@@ -162,25 +207,44 @@ namespace Winsland
             _mouseCeilingPoller = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _mouseCeilingPoller.Tick += PollMouseCeilingIntersects;
 
-            _selectionDwellTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+            _selectionDwellTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
             _selectionDwellTimer.Tick += (s, e) => { _selectionDwellTimer.Stop(); ExecuteSegmentSelection(); };
 
             _screenVisibilityCountdown = new DispatcherTimer();
             _screenVisibilityCountdown.Tick += (s, e) => {
                 if (MediaView.IsUserDraggingSlider) return;
-                if (IslandCapsule.IsMouseOver)
-                {
-                    _screenVisibilityCountdown.Stop();
-                    return;
-                }
+                if (IslandCapsule.IsMouseOver) return; // Keep window open if the mouse stays hovered inside
 
                 _screenVisibilityCountdown.Stop();
                 _timelinePoller.Stop();
-                BatteryView.Visibility = Visibility.Collapsed;
-                MediaView.Visibility = Visibility.Collapsed;
-                SetIslandClickable(false);
-                AnimateIslandTransform(-45, 35, 35);
                 _currentState = IslandState.Hidden;
+
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+                TimeSpan duration = TimeSpan.FromMilliseconds(450);
+
+                // LIQUID DROPLET MORPH PHYSICS: Pinch horizontally (0.3) and stretch vertically (1.5) 
+                // as the island slides upwards, creating a clean watery absorption effect.
+                DoubleAnimation yAnim = new DoubleAnimation(CapsuleTranslation.Y, -65, duration) { EasingFunction = ease };
+                DoubleAnimation scaleXAnim = new DoubleAnimation(CapsuleScale.ScaleX, 0.3, duration) { EasingFunction = ease };
+                DoubleAnimation scaleYAnim = new DoubleAnimation(CapsuleScale.ScaleY, 1.5, duration) { EasingFunction = ease };
+
+                yAnim.Completed += (snd, args) =>
+                {
+                    // Collapse layout parameters only AFTER the water drop merging animation completes
+                    BatteryView.Visibility = Visibility.Collapsed;
+                    MediaView.Visibility = Visibility.Collapsed;
+                    MediaView.ForceCapsuleCollapse();
+
+                    CapsuleScale.ScaleX = 1.0;
+                    CapsuleScale.ScaleY = 1.0;
+
+                    AnimateIslandTransform(-65, 35, 35);
+                    ExecuteNotchRestore(); // Smoothly drops the semicircle notch back into place
+                };
+
+                CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, yAnim);
+                CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleXAnim);
+                CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleYAnim);
             };
 
             _timelinePoller = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -201,7 +265,6 @@ namespace Winsland
                             TimeSpan livePos = timeline.Position;
                             if (isPlaying) livePos += passed;
 
-                            // Handle normal timeline boundaries if it isn't an unbounding Live Stream
                             if (timeline.EndTime.TotalSeconds > 0)
                             {
                                 if (livePos > timeline.EndTime) livePos = timeline.EndTime;
@@ -211,7 +274,6 @@ namespace Winsland
                             }
                             else
                             {
-                                // If it is a Live Stream, track active duration accumulation safely
                                 MediaView.UpdateTimelineUI(livePos, TimeSpan.Zero, 100);
                             }
                         }
@@ -234,17 +296,17 @@ namespace Winsland
                     double windowWidthPhysical = this.Width * transformToDevice.M11;
                     double windowCenterPhysical = windowLeftPhysical + (windowWidthPhysical / 2);
 
-                    double triggerZoneLeft = windowCenterPhysical - 60;
-                    double triggerZoneRight = windowCenterPhysical + 60;
+                    double triggerZoneLeft = windowCenterPhysical - 40;
+                    double triggerZoneRight = windowCenterPhysical + 40;
 
-                    if (pt.Y <= 25 && pt.X >= triggerZoneLeft && pt.X <= triggerZoneRight)
+                    if (pt.Y <= 20 && pt.X >= triggerZoneLeft && pt.X <= triggerZoneRight)
                     {
                         if (_currentState == IslandState.Hidden)
                         {
                             if (pt.Equals(_lastMousePoint))
                             {
                                 _mouseStillTicks++;
-                                if (_mouseStillTicks >= 8)
+                                if (_mouseStillTicks >= 20)
                                 {
                                     _mouseStillTicks = 0;
                                     ConfigureAndShowCeilingMenu();
@@ -255,19 +317,7 @@ namespace Winsland
                     }
                     else
                     {
-                        if (_currentState == IslandState.Hidden)
-                        {
-                            _mouseStillTicks = 0;
-                            SetIslandClickable(false);
-                        }
-                        else if (_currentState == IslandState.CeilingPeekMenu && pt.Y > 45)
-                        {
-                            _selectionDwellTimer.Stop();
-                            AnimateCeilingMenuTransform(-34, false);
-                            _currentState = IslandState.Hidden;
-                            _mouseStillTicks = 0;
-                            SetIslandClickable(false);
-                        }
+                        _mouseStillTicks = 0; // Hard zero reset
                     }
                 }
                 _lastMousePoint = pt;
@@ -277,34 +327,49 @@ namespace Winsland
         private void ConfigureAndShowCeilingMenu()
         {
             _currentState = IslandState.CeilingPeekMenu;
+            ExecuteNotchRetract(instantly: true); // Semicircle retracts instantly when menu rolls down
+
             if (_isPowerActive && _isMediaActive)
             {
                 SegmentPower.Visibility = Visibility.Visible; SegmentMedia.Visibility = Visibility.Visible; MenuDivider.Visibility = Visibility.Visible;
-                CeilingSplitMenu.CornerRadius = new CornerRadius(0, 0, 16, 16);
-                SegmentPower.CornerRadius = new CornerRadius(0, 0, 0, 16); SegmentMedia.CornerRadius = new CornerRadius(0, 0, 16, 0);
+                CeilingSplitMenu.Width = 140;
             }
             else if (_isMediaActive)
             {
                 SegmentPower.Visibility = Visibility.Collapsed; MenuDivider.Visibility = Visibility.Collapsed; SegmentMedia.Visibility = Visibility.Visible;
-                CeilingSplitMenu.CornerRadius = new CornerRadius(0, 0, 16, 16); SegmentMedia.CornerRadius = new CornerRadius(0, 0, 16, 16);
+                CeilingSplitMenu.Width = 70;
             }
             else
             {
                 SegmentMedia.Visibility = Visibility.Collapsed; MenuDivider.Visibility = Visibility.Collapsed; SegmentPower.Visibility = Visibility.Visible;
-                CeilingSplitMenu.CornerRadius = new CornerRadius(0, 0, 16, 16); SegmentPower.CornerRadius = new CornerRadius(0, 0, 16, 16);
+                CeilingSplitMenu.Width = 70;
             }
 
             CeilingSplitMenu.Visibility = Visibility.Visible;
-            SetIslandClickable(true);
             AnimateCeilingMenuTransform(0, true);
+        }
+
+        private void CeilingSplitMenu_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _selectionDwellTimer.Stop();
+            _targetedSegment = "";
+
+            CubicEase curve = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            DoubleAnimation menuCollapse = new DoubleAnimation(CeilingTranslation.Y, -45, TimeSpan.FromMilliseconds(300)) { EasingFunction = curve };
+
+            menuCollapse.Completed += (ev, args) =>
+            {
+                CeilingSplitMenu.Visibility = Visibility.Collapsed;
+                _currentState = IslandState.Hidden;
+                ExecuteNotchRestore();
+            };
+            CeilingTranslation.BeginAnimation(TranslateTransform.YProperty, menuCollapse);
         }
 
         private void SegmentPower_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
             _targetedSegment = "POWER";
             SegmentPower.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x25, 0x00, 0xA2, 0xFF));
-            SegmentPower.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x60, 0x00, 0xA2, 0xFF));
-            SegmentPower.BorderThickness = new Thickness(1, 0, 1, 1);
             _selectionDwellTimer.Stop(); _selectionDwellTimer.Start();
         }
 
@@ -312,8 +377,6 @@ namespace Winsland
         {
             _targetedSegment = "MEDIA";
             SegmentMedia.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x25, 0x00, 0xA2, 0xFF));
-            SegmentMedia.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x60, 0x00, 0xA2, 0xFF));
-            SegmentMedia.BorderThickness = new Thickness(1, 0, 1, 1);
             _selectionDwellTimer.Stop(); _selectionDwellTimer.Start();
         }
 
@@ -323,38 +386,54 @@ namespace Winsland
             if (border != null)
             {
                 border.Background = System.Windows.Media.Brushes.Transparent;
-                border.BorderBrush = System.Windows.Media.Brushes.Transparent;
-                border.BorderThickness = new Thickness(0);
             }
-            _selectionDwellTimer.Stop(); _targetedSegment = "";
+            _selectionDwellTimer.Stop();
+            _targetedSegment = "";
         }
 
         private void ExecuteSegmentSelection()
         {
             string selectionToLaunch = _targetedSegment;
+            _targetedSegment = "";
             _currentState = IslandState.Hidden;
-            AnimateCeilingMenuTransform(-34, false);
+            AnimateCeilingMenuTransform(-45, false);
 
             var delayTrigger = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
             delayTrigger.Tick += (s, e) => {
                 delayTrigger.Stop();
                 if (selectionToLaunch == "POWER")
                 {
-                    SetIslandClickable(false); _timelinePoller.Stop();
+                    ExecuteNotchRetract(instantly: true); // Force hide semicircle notch
+                    _timelinePoller.Stop();
                     MediaView.Visibility = Visibility.Collapsed; BatteryView.Visibility = Visibility.Visible;
-                    TriggerIslandEngagement(double.NaN, double.NaN, 5000);
+
+                    BatteryView.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                    double cleanWidth = Math.Max(230, BatteryView.DesiredSize.Width + 32);
+
+                    TriggerIslandEngagement(cleanWidth, double.NaN, 5000);
 
                     if (IslandCapsule.IsMouseOver) _screenVisibilityCountdown.Stop();
                 }
                 else if (selectionToLaunch == "MEDIA")
                 {
+                    ExecuteNotchRetract(instantly: true); // Force hide semicircle notch
                     BatteryView.Visibility = Visibility.Collapsed; MediaView.Visibility = Visibility.Visible;
-                    SetIslandClickable(true); _timelinePoller.Start();
+
+                    _timelinePoller.Stop();
+                    _timelinePoller.Start(); // Re-engage track time updates immediately
 
                     MediaView.ApplyInterfaceState(showDetailedPostcard: false);
-                    TriggerIslandEngagement(260, double.NaN, 7000);
+
+                    MediaView.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                    double cleanWidth = Math.Max(260, MediaView.DesiredSize.Width + 32);
+
+                    TriggerIslandEngagement(cleanWidth, double.NaN, 7000);
 
                     if (IslandCapsule.IsMouseOver) _screenVisibilityCountdown.Stop();
+                }
+                else
+                {
+                    ExecuteNotchRestore();
                 }
             };
             delayTrigger.Start();
@@ -375,7 +454,7 @@ namespace Winsland
                 if (MediaView.IsUserDraggingSlider) return;
 
                 _screenVisibilityCountdown.Stop();
-                _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(3500);
+                _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(1500);
                 _screenVisibilityCountdown.Start();
             }
         }
@@ -388,17 +467,35 @@ namespace Winsland
             CeilingTranslation.BeginAnimation(TranslateTransform.YProperty, anim);
         }
 
-        private void SetIslandClickable(bool clickable)
+        private void ExecuteNotchRetract(bool instantly)
         {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-            int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-            SetWindowLong(hwnd, GWL_EXSTYLE, clickable ? (exStyle & ~WS_EX_TRANSPARENT) : (exStyle | WS_EX_TRANSPARENT));
+            CubicEase curve = new CubicEase { EasingMode = EasingMode.EaseIn };
+            DoubleAnimation retract = new DoubleAnimation(NotchTranslation.Y, -25, instantly ? TimeSpan.Zero : TimeSpan.FromMilliseconds(120)) { EasingFunction = curve };
+            NotchTranslation.BeginAnimation(TranslateTransform.YProperty, retract);
+        }
+
+        private void ExecuteNotchRestore()
+        {
+            if (_currentState != IslandState.Hidden) return;
+            CubicEase curve = new CubicEase { EasingMode = EasingMode.EaseOut };
+            DoubleAnimation restore = new DoubleAnimation(NotchTranslation.Y, 0, TimeSpan.FromMilliseconds(400)) { EasingFunction = curve };
+            NotchTranslation.BeginAnimation(TranslateTransform.YProperty, restore);
         }
 
         public void TriggerIslandEngagement(double targetWidth, double targetHeight, int activeLifespanMs)
         {
             _currentState = IslandState.ActivePill;
+
+            CapsuleScale.ScaleX = 0.5;
+            CapsuleScale.ScaleY = 1.4;
+
+            CubicEase snapEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+            DoubleAnimation restoreX = new DoubleAnimation(0.5, 1.0, TimeSpan.FromMilliseconds(750)) { EasingFunction = snapEase };
+            DoubleAnimation restoreY = new DoubleAnimation(1.4, 1.0, TimeSpan.FromMilliseconds(750)) { EasingFunction = snapEase };
+
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, restoreX);
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, restoreY);
+
             AnimateIslandTransform(0, targetWidth, targetHeight);
             _screenVisibilityCountdown.Stop(); _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(activeLifespanMs); _screenVisibilityCountdown.Start();
         }
@@ -433,7 +530,7 @@ namespace Winsland
             base.OnSourceInitialized(e);
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
+            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
         }
 
         private void CenterIslandOnDisplay()
