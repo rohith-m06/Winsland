@@ -1,9 +1,9 @@
-﻿<Window x:Class="Winsland.MainWindow"
+<Window x:Class="Winsland.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Winsland"
         Title="Winsland Dynamic Island Core" 
-        Height="500" Width="600"
+        Height="18" Width="37"
         WindowStyle="None" 
         AllowsTransparency="True" 
         Background="Transparent"
@@ -15,9 +15,11 @@
 
             <Border Name="PermanentNotch"
                     Background="#FF121212"
-                    Width="40" Height="20"
+                    Width="37" Height="18"
                     CornerRadius="0,0,20,20"
-                    HorizontalAlignment="Center" VerticalAlignment="Top">
+                    HorizontalAlignment="Center" VerticalAlignment="Top"
+                    MouseEnter="PermanentNotch_MouseEnter"
+                    MouseLeave="PermanentNotch_MouseLeave">
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="NotchTranslation" Y="0"/>
                 </Border.RenderTransform>
@@ -25,20 +27,24 @@
 
             <Border Name="CeilingSplitMenu" 
                     Background="#FF121212" 
-                    Height="32" 
-                    CornerRadius="0,0,12,12" 
+                    Height="36" 
+                    CornerRadius="0,0,18,18" 
                     HorizontalAlignment="Center" VerticalAlignment="Top" 
                     Visibility="Collapsed"
+                    MouseEnter="CeilingSplitMenu_MouseEnter"
                     MouseLeave="CeilingSplitMenu_MouseLeave">
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="CeilingTranslation" Y="-45"/>
                 </Border.RenderTransform>
                 <StackPanel Name="MenuStack" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Stretch">
-                    <Border Name="SegmentPower" Width="65" Background="Transparent" CornerRadius="0,0,0,12" Cursor="Hand" MouseEnter="SegmentPower_MouseEnter" MouseLeave="SegmentGeneric_MouseLeave">
+                    <Border Name="SegmentPower" Width="50" Background="Transparent" Cursor="Hand" MouseEnter="SegmentPower_MouseEnter" MouseLeave="SegmentGeneric_MouseLeave">
                         <TextBlock Text="⚡" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <Rectangle Name="MenuDivider" Width="1" Fill="#20FFFFFF" VerticalAlignment="Stretch" Margin="0,6,0,6"/>
-                    <Border Name="SegmentMedia" Width="65" Background="Transparent" CornerRadius="0,0,12,0" Cursor="Hand" MouseEnter="SegmentMedia_MouseEnter" MouseLeave="SegmentGeneric_MouseLeave">
+                    <Border Name="SegmentMedia" Width="50" Background="Transparent" Cursor="Hand" MouseEnter="SegmentMedia_MouseEnter" MouseLeave="SegmentGeneric_MouseLeave" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="ScaleMedia" ScaleX="1" ScaleY="1"/>
+                        </Border.RenderTransform>
                         <TextBlock Text="🎵" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                 </StackPanel>
@@ -46,7 +52,7 @@
 
             <Border Name="IslandCapsule" 
                     Background="#FF121212" 
-                    CornerRadius="24" 
+                    CornerRadius="27" 
                     Margin="0,10,0,0"
                     HorizontalAlignment="Center" VerticalAlignment="Top"
                     MouseEnter="IslandCapsule_MouseEnter"
@@ -59,7 +65,7 @@
                         <TranslateTransform x:Name="CapsuleTranslation" Y="-65"/>
                     </TransformGroup>
                 </Border.RenderTransform>
-                <Grid Margin="12,0,12,0">
+                <Grid>
                     <local:BatteryCapsule x:Name="BatteryView" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                     <local:MediaCapsule x:Name="MediaView" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                 </Grid>

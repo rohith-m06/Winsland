@@ -1,15 +1,15 @@
-﻿<UserControl x:Class="Winsland.BatteryCapsule"
+<UserControl x:Class="Winsland.BatteryCapsule"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              HorizontalAlignment="Stretch" VerticalAlignment="Center">
 
-    <Grid Name="MasterBatteryGrid" Margin="14,10,14,10" Background="Transparent">
+    <Grid Name="MasterBatteryGrid" Margin="14,10,14,10" Background="Transparent" HorizontalAlignment="Center">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,16,0">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
             <TextBlock Name="TxtBatteryStatus" 
                        Text="Battery Operating Normal" 
                        Foreground="White" 
@@ -18,7 +18,7 @@
                        VerticalAlignment="Center"/>
         </StackPanel>
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,2,0">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
             <TextBlock Name="TxtBatteryPercentage" 
                        Text="100%" 
                        Foreground="#AAFFFFFF" 
