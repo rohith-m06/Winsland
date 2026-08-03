@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Windows.Storage.Streams;
@@ -351,9 +352,8 @@ namespace Winsland
 
         public void ApplyInterfaceState(bool showDetailedPostcard)
         {
-            TimeSpan duration = TimeSpan.FromMilliseconds(300);
-            DoubleAnimation fadeOut = new DoubleAnimation(1.0, 0.0, duration);
-            DoubleAnimation fadeIn = new DoubleAnimation(0.0, 1.0, duration);
+            TimeSpan duration = TimeSpan.FromMilliseconds(550);
+            TimeSpan fadeDuration = TimeSpan.FromMilliseconds(300);
 
             double targetWidth = showDetailedPostcard ? 360 : MeasureDesiredPillWidth();
             double targetHeight = showDetailedPostcard ? 170 : 54;
@@ -371,6 +371,9 @@ namespace Winsland
             this.BeginAnimation(System.Windows.Controls.UserControl.HeightProperty, heightAnim);
             MasterMediaGrid.BeginAnimation(Grid.WidthProperty, widthAnim);
             MasterMediaGrid.BeginAnimation(Grid.HeightProperty, heightAnim);
+
+            DoubleAnimation fadeOut = new DoubleAnimation(1.0, 0.0, fadeDuration);
+            DoubleAnimation fadeIn = new DoubleAnimation(0.0, 1.0, fadeDuration);
 
             if (showDetailedPostcard)
             {

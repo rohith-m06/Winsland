@@ -267,11 +267,6 @@ namespace Winsland
             module.AlertHandled();
         }
 
-        private void IslandCapsule_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            CapsuleScale.CenterX = e.NewSize.Width / 2.0;
-            CapsuleScale.CenterY = e.NewSize.Height / 2.0;
-        }
 
         private void IslandCapsule_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
@@ -300,10 +295,20 @@ namespace Winsland
             AnimateWindowBounds(380, 190, TimeSpan.FromMilliseconds(300));
             _timelinePoller.Start();
 
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            CapsuleScale.ScaleX = 1.0;
-            CapsuleScale.ScaleY = 1.0;
+            var morphSqueezeX = new DoubleAnimation(1.0, 0.85, TimeSpan.FromMilliseconds(120)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            var morphSqueezeY = new DoubleAnimation(1.0, 0.8, TimeSpan.FromMilliseconds(120)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+
+            morphSqueezeY.Completed += (s, e) =>
+            {
+                var morphStretchX = new DoubleAnimation(0.85, 1.0, TimeSpan.FromMilliseconds(450)) { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } };
+                var morphStretchY = new DoubleAnimation(0.8, 1.0, TimeSpan.FromMilliseconds(450)) { EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } };
+
+                CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, morphStretchX);
+                CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, morphStretchY);
+            };
+
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, morphSqueezeX);
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, morphSqueezeY);
 
             CubicEase softCurve = new CubicEase { EasingMode = EasingMode.EaseInOut };
             DoubleAnimation slideUpAnim = new DoubleAnimation(CapsuleTranslation.Y, -55, TimeSpan.FromMilliseconds(300)) { EasingFunction = softCurve };
@@ -442,11 +447,12 @@ namespace Winsland
             _currentState = IslandState.Hidden;
 
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-            TimeSpan duration = TimeSpan.FromMilliseconds(300);
+            TimeSpan duration = TimeSpan.FromMilliseconds(500);
 
-            DoubleAnimation yAnim = new DoubleAnimation(CapsuleTranslation.Y, -65, duration) { EasingFunction = ease };
+            DoubleAnimation squeezeX = new DoubleAnimation(1.0, 0.0, duration) { EasingFunction = ease };
+            DoubleAnimation squeezeY = new DoubleAnimation(1.0, 0.0, duration) { EasingFunction = ease };
 
-            yAnim.Completed += (snd, args) =>
+            squeezeY.Completed += (snd, args) =>
             {
                 BatteryView.Visibility = Visibility.Collapsed;
                 MediaView.Visibility = Visibility.Collapsed;
@@ -456,6 +462,9 @@ namespace Winsland
                 CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
                 CapsuleScale.ScaleX = 1.0;
                 CapsuleScale.ScaleY = 1.0;
+
+                CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, null);
+                CapsuleTranslation.Y = -65;
 
                 AnimateIslandTransform(-65, 35, 35);
                 ExecuteNotchRestore();
@@ -470,9 +479,8 @@ namespace Winsland
                 }
             };
 
-            CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, yAnim);
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, squeezeX);
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, squeezeY);
         }
 
         private void CeilingSplitMenu_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
@@ -640,10 +648,17 @@ namespace Winsland
             double windowHeight = 64;
             AnimateWindowBounds(windowWidth, windowHeight, TimeSpan.FromMilliseconds(300));
 
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            CapsuleScale.ScaleX = 1.0;
-            CapsuleScale.ScaleY = 1.0;
+            var stretchX = new DoubleAnimation(0.2, 1.0, TimeSpan.FromMilliseconds(750))
+            {
+                EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }
+            };
+            var stretchY = new DoubleAnimation(0.2, 1.0, TimeSpan.FromMilliseconds(750))
+            {
+                EasingFunction = new BackEase { Amplitude = 0.6, EasingMode = EasingMode.EaseOut }
+            };
+
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, stretchX);
+            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, stretchY);
 
             AnimateIslandTransform(0, targetWidth, targetHeight);
             _screenVisibilityCountdown.Stop(); _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(activeLifespanMs); _screenVisibilityCountdown.Start();

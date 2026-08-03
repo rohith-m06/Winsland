@@ -55,13 +55,13 @@
                     CornerRadius="27" 
                     Margin="0,10,0,0"
                     HorizontalAlignment="Center" VerticalAlignment="Top"
+                    RenderTransformOrigin="0.5,0"
                     MouseEnter="IslandCapsule_MouseEnter"
                     MouseLeave="IslandCapsule_MouseLeave"
-                    SizeChanged="IslandCapsule_SizeChanged"
                     PreviewMouseLeftButtonDown="IslandCapsule_PreviewMouseLeftButtonDown">
                 <Border.RenderTransform>
                     <TransformGroup>
-                        <ScaleTransform x:Name="CapsuleScale" ScaleX="1" ScaleY="1" CenterX="17.5" CenterY="17.5"/>
+                        <ScaleTransform x:Name="CapsuleScale" ScaleX="1" ScaleY="1"/>
                         <TranslateTransform x:Name="CapsuleTranslation" Y="-65"/>
                     </TransformGroup>
                 </Border.RenderTransform>

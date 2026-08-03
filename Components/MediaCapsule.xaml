@@ -57,7 +57,7 @@
                         <TextBlock Name="TxtPillTitle" Text="Loading Stream..." Foreground="White" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </Canvas>
                 </Grid>
-
+ 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Name="BtnPillBack" Content="-10s" Background="#12FFFFFF" BorderBrush="#15FFFFFF" BorderThickness="1" Foreground="White" FontWeight="Bold" FontSize="9" Width="32" Height="24" Cursor="Hand" Click="BtnBack10s_Click" VerticalAlignment="Center">
                         <Button.Resources>
@@ -83,7 +83,7 @@
                 </StackPanel>
             </StackPanel>
         </Grid>
-
+ 
         <Grid Name="FullPostcardView" Visibility="Collapsed" Margin="15,10,15,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
