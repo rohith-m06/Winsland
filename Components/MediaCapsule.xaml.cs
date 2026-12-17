@@ -185,6 +185,42 @@ namespace Winsland
             };
         }
 
+        public void UpdateHeaderPower(bool isCharging, int percentage)
+        {
+            int clamped = Math.Max(0, Math.Min(100, percentage));
+            TxtHeaderBattery.Text = $"{clamped}%";
+            IconHeaderCharging.Visibility = isCharging ? Visibility.Visible : Visibility.Collapsed;
+            TxtHeaderTiming.Text = DateTime.Now.ToString("hh:mm tt");
+
+            System.Windows.Media.Color levelColor;
+            if (isCharging)
+            {
+                levelColor = System.Windows.Media.Color.FromRgb(0x00, 0xE6, 0x76); // Emerald Green
+            }
+            else if (clamped <= 20)
+            {
+                levelColor = System.Windows.Media.Color.FromRgb(0xFF, 0x3B, 0x30); // Red
+            }
+            else if (clamped <= 50)
+            {
+                levelColor = System.Windows.Media.Color.FromRgb(0xFF, 0xAB, 0x00); // Amber
+            }
+            else
+            {
+                levelColor = System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8); // Sky Blue
+            }
+
+            var accentBrush = new System.Windows.Media.SolidColorBrush(levelColor);
+            BarHeaderBatteryLevel.Background = accentBrush;
+            TxtHeaderBattery.Foreground = isCharging || clamped <= 20
+                ? accentBrush
+                : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
+
+            double maxWidth = 14.5;
+            double targetWidth = (clamped / 100.0) * maxWidth;
+            BarHeaderBatteryLevel.Width = clamped > 0 ? Math.Max(2.0, targetWidth) : 0.0;
+        }
+
         public void LinkMediaMonitor(MediaMonitor monitor)
         {
             _monitorReference = monitor;
@@ -350,8 +386,34 @@ namespace Winsland
 
 
 
-        public void ApplyInterfaceState(bool showDetailedPostcard)
+        public void ApplyInterfaceState(bool showDetailedPostcard, bool instant = false)
         {
+            if (showDetailedPostcard)
+            {
+                TxtHeaderTiming.Text = DateTime.Now.ToString("hh:mm tt");
+            }
+
+            if (instant)
+            {
+                this.BeginAnimation(System.Windows.Controls.UserControl.WidthProperty, null);
+                this.BeginAnimation(System.Windows.Controls.UserControl.HeightProperty, null);
+                MasterMediaGrid.BeginAnimation(Grid.WidthProperty, null);
+                MasterMediaGrid.BeginAnimation(Grid.HeightProperty, null);
+                this.Width = double.NaN;
+                this.Height = double.NaN;
+                MasterMediaGrid.Width = double.NaN;
+                MasterMediaGrid.Height = double.NaN;
+
+                SleekPillView.BeginAnimation(UIElement.OpacityProperty, null);
+                FullPostcardView.BeginAnimation(UIElement.OpacityProperty, null);
+                SleekPillView.Opacity = 1.0;
+                FullPostcardView.Opacity = 1.0;
+                SleekPillView.Visibility = showDetailedPostcard ? Visibility.Collapsed : Visibility.Visible;
+                FullPostcardView.Visibility = showDetailedPostcard ? Visibility.Visible : Visibility.Collapsed;
+                ResetMarqueeAnimation(forceRestart: true);
+                return;
+            }
+
             TimeSpan duration = TimeSpan.FromMilliseconds(550);
             TimeSpan fadeDuration = TimeSpan.FromMilliseconds(300);
 
@@ -540,6 +602,7 @@ namespace Winsland
             MediaTimelineSlider.Value = isLive ? 100 : percentage;
             TxtCurrentTime.Text = FormatTimeSpan(position);
             TxtTotalTime.Text = isLive ? "LIVE" : FormatTimeSpan(endTime);
+            TxtHeaderTiming.Text = DateTime.Now.ToString("hh:mm tt");
         }
 
         private string FormatTimeSpan(TimeSpan ts)

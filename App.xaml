@@ -4,6 +4,15 @@
              xmlns:local="clr-namespace:Winsland"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-
+        <!-- Obsidian Fluent Design Tokens -->
+        <SolidColorBrush x:Key="IslandSurfaceBrush" Color="#F2101013"/>
+        <SolidColorBrush x:Key="IslandBorderBrush" Color="#26FFFFFF"/>
+        <SolidColorBrush x:Key="IslandDividerBrush" Color="#1FFFFFFF"/>
+        <SolidColorBrush x:Key="IslandPrimaryTextBrush" Color="#F5FFFFFF"/>
+        <SolidColorBrush x:Key="IslandSecondaryTextBrush" Color="#99FFFFFF"/>
+        <SolidColorBrush x:Key="IslandMutedTextBrush" Color="#66FFFFFF"/>
+        <SolidColorBrush x:Key="IslandSubtleFillBrush" Color="#14FFFFFF"/>
+        <SolidColorBrush x:Key="IslandSubtleHoverBrush" Color="#24FFFFFF"/>
+        <FontFamily x:Key="IslandFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
     </Application.Resources>
 </Application>

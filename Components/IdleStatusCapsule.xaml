@@ -1,0 +1,58 @@
+<UserControl x:Class="Winsland.IdleStatusCapsule"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             HorizontalAlignment="Center" VerticalAlignment="Center">
+
+    <Grid x:Name="MasterIdleGrid" Margin="14,8,14,8" Background="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <!-- Current Time -->
+            <TextBlock x:Name="TxtIdleTime"
+                       Text="12:00 AM"
+                       Foreground="{StaticResource IslandPrimaryTextBrush}"
+                       FontFamily="{StaticResource IslandFontFamily}"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+
+            <Rectangle Width="1" Height="12" Fill="{StaticResource IslandDividerBrush}" Margin="12,0,12,0" VerticalAlignment="Center"/>
+
+            <!-- Battery Percentage + Dynamic Vector Battery -->
+            <TextBlock x:Name="TxtIdleBattery"
+                       Text="100%"
+                       Foreground="{StaticResource IslandSecondaryTextBrush}"
+                       FontFamily="{StaticResource IslandFontFamily}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Margin="0,0,6,0"/>
+
+            <Grid VerticalAlignment="Center" Width="21" Height="11">
+                <Path Data="M 2,0.5 H 16.5 A 1.5,1.5 0 0 1 18,2 V 9 A 1.5,1.5 0 0 1 16.5,10.5 H 2 A 1.5,1.5 0 0 1 0.5,9 V 2 A 1.5,1.5 0 0 1 2,0.5 Z"
+                      Stroke="#77FFFFFF"
+                      StrokeThickness="1"
+                      Fill="#12FFFFFF"/>
+                <Path Data="M 19,3.5 H 19.6 A 0.8,0.8 0 0 1 20.4,4.3 V 6.7 A 0.8,0.8 0 0 1 19.6,7.5 H 19 Z"
+                      Fill="#77FFFFFF"/>
+                <Border x:Name="BarIdleBatteryLevel"
+                        Background="#FF38BDF8"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="2,0,0,0"
+                        Height="7"
+                        Width="14.5"
+                        CornerRadius="1"/>
+                <Path x:Name="IconIdleCharging"
+                      Data="M 7,1 L 2,8 H 6.5 L 5,15 L 12,7 H 7.2 Z"
+                      Fill="White"
+                      Stroke="#CC000000"
+                      StrokeThickness="0.6"
+                      Width="7" Height="9"
+                      Stretch="Uniform"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="-1.5,0,0,0"
+                      Visibility="Collapsed"/>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</UserControl>

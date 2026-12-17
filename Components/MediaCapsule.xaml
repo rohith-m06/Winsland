@@ -69,60 +69,87 @@
             </Setter>
         </Style>
 
-        <!-- Premium Skip Forward/Backward Button Style -->
+        <!-- Modern Skip Forward/Backward Button Style -->
         <Style x:Key="ControlButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#15FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#18FFFFFF"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{StaticResource IslandSecondaryTextBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="100" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="18"
+                                RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="scale" ScaleX="1" ScaleY="1"/>
                             </Border.RenderTransform>
-                            <Grid>
-                                <ContentPresenter Visibility="Collapsed"/>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <Path x:Name="icon" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="8" Height="8" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="txt" Text="10" Foreground="{TemplateBinding Foreground}" FontSize="7.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                                </StackPanel>
-                            </Grid>
+                            <Viewbox Stretch="Uniform" Margin="4" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="20" Height="20">
+                                    <ContentPresenter Visibility="Collapsed"/>
+                                    <Path x:Name="icon"
+                                          Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Width="20"
+                                          Height="20"/>
+                                    <TextBlock x:Name="txt"
+                                               Text="10"
+                                               Foreground="{TemplateBinding Foreground}"
+                                               FontFamily="{StaticResource IslandFontFamily}"
+                                               FontSize="7.8"
+                                               FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Margin="0,2.2,0,0"/>
+                                </Grid>
+                            </Viewbox>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="Content" Value="-10s">
-                                <Setter TargetName="icon" Property="Data" Value="M 10,2 L 3,7 L 10,12 V 7.5 L 15,11 V 3 L 10,6.5 Z"/>
-                                <Setter TargetName="txt" Property="Text" Value="-10"/>
+                                <Setter TargetName="icon" Property="Data" Value="M 10,3.0 A 7.8,7.8 0 1 1 2.8,7.8 M 12.8,1.0 L 9.6,3.0 L 12.8,5.0"/>
                             </Trigger>
                             <Trigger Property="Content" Value="+10s">
-                                <Setter TargetName="icon" Property="Data" Value="M 8,2 L 15,7 L 8,12 V 7.5 L 3,11 V 3 L 8,6.5 Z"/>
-                                <Setter TargetName="txt" Property="Text" Value="+10"/>
-                                <Setter TargetName="icon" Property="Margin" Value="1,0,0,0"/>
+                                <Setter TargetName="icon" Property="Data" Value="M 10,3.0 A 7.8,7.8 0 1 0 17.2,7.8 M 7.2,1.0 L 10.4,3.0 L 7.2,5.0"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#25FFFFFF"/>
-                                <Setter TargetName="border" Property="BorderBrush" Value="#30FFFFFF"/>
+                                <Setter Property="Foreground" Value="{StaticResource IslandPrimaryTextBrush}"/>
+                                <Setter TargetName="border" Property="Background" Value="{StaticResource IslandSubtleFillBrush}"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="{StaticResource IslandBorderBrush}"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.06" Duration="0:0:0.14">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.06" Duration="0:0:0.14">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.14"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.14"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#35FFFFFF"/>
+                                <Setter TargetName="border" Property="Background" Value="{StaticResource IslandSubtleHoverBrush}"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="#40FFFFFF"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -146,53 +173,68 @@
             </Setter>
         </Style>
 
-        <!-- Premium Play/Pause Button Style (Pill View - 24x24) -->
+        <!-- Modern Play/Pause Button Style (Pill View - 24x24) -->
         <Style x:Key="PillPlayPauseButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="Foreground" Value="Black"/>
+            <Setter Property="Background" Value="#F5FFFFFF"/>
+            <Setter Property="Foreground" Value="#FF101013"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="12" Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="#24FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Width="24"
+                                Height="24"
+                                RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="scale" ScaleX="1" ScaleY="1"/>
                             </Border.RenderTransform>
                             <Grid>
                                 <ContentPresenter Visibility="Collapsed"/>
-                                <Path x:Name="icon" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="8" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path x:Name="icon" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="8.5" Height="8.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="Content" Value="▶">
-                                <Setter TargetName="icon" Property="Data" Value="M 3,2 L 11,7 L 3,12 Z"/>
+                                <Setter TargetName="icon" Property="Data" Value="M 2.5,1.8 C 2.5,1.1 3.2,0.7 3.8,1.1 L 10.8,5.3 C 11.4,5.7 11.4,6.5 10.8,6.9 L 3.8,11.1 C 3.2,11.5 2.5,11.1 2.5,10.4 Z"/>
                                 <Setter TargetName="icon" Property="Margin" Value="1,0,0,0"/>
                             </Trigger>
                             <Trigger Property="Content" Value="⏸">
-                                <Setter TargetName="icon" Property="Data" Value="M 2,2 H 4.5 V 12 H 2 Z M 7.5,2 H 10 V 12 H 7.5 Z"/>
+                                <Setter TargetName="icon" Property="Data" Value="M 2,1.5 A 1,1 0 0 1 4.2,1.5 V 10.5 A 1,1 0 0 1 2,10.5 Z M 7.3,1.5 A 1,1 0 0 1 9.5,1.5 V 10.5 A 1,1 0 0 1 7.3,10.5 Z"/>
                                 <Setter TargetName="icon" Property="Margin" Value="0"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#FFEAEAEA"/>
+                                <Setter TargetName="border" Property="Background" Value="#FFF2F2F2"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.1" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.09" Duration="0:0:0.14">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.09" Duration="0:0:0.14">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.14"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.14"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#FFD0D0D0"/>
+                                <Setter TargetName="border" Property="Background" Value="#FFDADADA"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -216,53 +258,68 @@
             </Setter>
         </Style>
 
-        <!-- Premium Play/Pause Button Style (Postcard View - 36x36) -->
+        <!-- Modern Play/Pause Button Style (Postcard View - 36x36) -->
         <Style x:Key="PostcardPlayPauseButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="Foreground" Value="Black"/>
+            <Setter Property="Background" Value="#F5FFFFFF"/>
+            <Setter Property="Foreground" Value="#FF101013"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="18" Width="36" Height="36" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="#28FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="18"
+                                Width="36"
+                                Height="36"
+                                RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="scale" ScaleX="1" ScaleY="1"/>
                             </Border.RenderTransform>
                             <Grid>
                                 <ContentPresenter Visibility="Collapsed"/>
-                                <Path x:Name="icon" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path x:Name="icon" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="Content" Value="▶">
-                                <Setter TargetName="icon" Property="Data" Value="M 3,2 L 11,7 L 3,12 Z"/>
+                                <Setter TargetName="icon" Property="Data" Value="M 2.5,1.8 C 2.5,1.1 3.2,0.7 3.8,1.1 L 10.8,5.3 C 11.4,5.7 11.4,6.5 10.8,6.9 L 3.8,11.1 C 3.2,11.5 2.5,11.1 2.5,10.4 Z"/>
                                 <Setter TargetName="icon" Property="Margin" Value="1.5,0,0,0"/>
                             </Trigger>
                             <Trigger Property="Content" Value="⏸">
-                                <Setter TargetName="icon" Property="Data" Value="M 2,2 H 4.5 V 12 H 2 Z M 7.5,2 H 10 V 12 H 7.5 Z"/>
+                                <Setter TargetName="icon" Property="Data" Value="M 2,1.5 A 1,1 0 0 1 4.2,1.5 V 10.5 A 1,1 0 0 1 2,10.5 Z M 7.3,1.5 A 1,1 0 0 1 9.5,1.5 V 10.5 A 1,1 0 0 1 7.3,10.5 Z"/>
                                 <Setter TargetName="icon" Property="Margin" Value="0"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#FFEAEAEA"/>
+                                <Setter TargetName="border" Property="Background" Value="#FFF2F2F2"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.1" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.09" Duration="0:0:0.14">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.09" Duration="0:0:0.14">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard>
                                         <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.12"/>
-                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleX" To="1.0" Duration="0:0:0.14"/>
+                                            <DoubleAnimation Storyboard.TargetName="scale" Storyboard.TargetProperty="ScaleY" To="1.0" Duration="0:0:0.14"/>
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#FFD0D0D0"/>
+                                <Setter TargetName="border" Property="Background" Value="#FFDADADA"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -291,25 +348,25 @@
 
         <!-- Sleek Pill View Layout -->
         <Grid Name="SleekPillView" Visibility="Visible">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Height="44">
-                <Image Name="ImgPillAppLogo" Width="12" Height="12" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Height="44" Margin="12,0,12,0">
+                <Image Name="ImgPillAppLogo" Width="14" Height="14" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
                 
-                <Grid ClipToBounds="True" Width="110" Height="22" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <Canvas Name="MarqueeCanvas" Height="22" Background="Transparent" VerticalAlignment="Center">
-                        <TextBlock Name="TxtPillTitle" Text="Loading Stream..." Foreground="White" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Grid ClipToBounds="True" Width="128" Height="24" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Canvas Name="MarqueeCanvas" Height="24" Background="Transparent" VerticalAlignment="Center">
+                        <TextBlock Name="TxtPillTitle" Text="Loading Stream..." Foreground="{StaticResource IslandPrimaryTextBrush}" FontFamily="{StaticResource IslandFontFamily}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </Canvas>
                 </Grid>
  
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Name="BtnPillBack" Content="-10s" Style="{StaticResource ControlButtonStyle}" Width="32" Height="24" Click="BtnBack10s_Click" VerticalAlignment="Center"/>
-                    <Button Name="BtnPillPlayPause" Content="⏸" Style="{StaticResource PillPlayPauseButtonStyle}" Margin="6,0,6,0" Click="BtnPlayPause_Click" VerticalAlignment="Center"/>
-                    <Button Name="BtnPillForward" Content="+10s" Style="{StaticResource ControlButtonStyle}" Width="32" Height="24" Click="BtnForward10s_Click" VerticalAlignment="Center"/>
+                    <Button Name="BtnPillBack" Content="-10s" Style="{StaticResource ControlButtonStyle}" Width="28" Height="28" Click="BtnBack10s_Click" VerticalAlignment="Center"/>
+                    <Button Name="BtnPillPlayPause" Content="⏸" Style="{StaticResource PillPlayPauseButtonStyle}" Margin="5,0,5,0" Click="BtnPlayPause_Click" VerticalAlignment="Center"/>
+                    <Button Name="BtnPillForward" Content="+10s" Style="{StaticResource ControlButtonStyle}" Width="28" Height="28" Click="BtnForward10s_Click" VerticalAlignment="Center"/>
                 </StackPanel>
             </StackPanel>
         </Grid>
  
         <!-- Full Postcard View Layout -->
-        <Grid Name="FullPostcardView" Visibility="Collapsed" Margin="15,10,15,10">
+        <Grid Name="FullPostcardView" Visibility="Collapsed" Margin="14,10,14,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -317,16 +374,74 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="5,0,0,4">
-                <Image Name="ImgAppLogo" Width="10" Height="10" Margin="0,0,5,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                <TextBlock Name="TxtPlatformSource" 
-                           Text="CHROME SYSTEM STREAM" 
-                           Foreground="#55FFFFFF" 
-                           FontSize="9" 
-                           FontWeight="Bold" 
-                           VerticalAlignment="Center"
-                           FontFamily="Consolas"/>
-            </StackPanel>
+            <Grid Grid.Row="0" Margin="2,0,2,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Top-Left: Current Time -->
+                <TextBlock Name="TxtHeaderTiming"
+                           Grid.Column="0"
+                           Text="00:00"
+                           Foreground="{StaticResource IslandSecondaryTextBrush}"
+                           FontFamily="{StaticResource IslandFontFamily}"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+
+                <!-- Top-Center: Source App -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,0,8,0">
+                    <Image Name="ImgAppLogo" Width="11" Height="11" Margin="0,0,5,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Name="TxtPlatformSource" 
+                               Text="CHROME SYSTEM STREAM" 
+                               Foreground="{StaticResource IslandMutedTextBrush}"
+                               FontFamily="{StaticResource IslandFontFamily}"
+                               FontSize="10" 
+                               FontWeight="SemiBold" 
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Top-Right: Battery Percentage + Dynamic Vector Battery Indicator -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Name="TxtHeaderBattery"
+                               Text="100%"
+                               Foreground="{StaticResource IslandSecondaryTextBrush}"
+                               FontFamily="{StaticResource IslandFontFamily}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,5,0"/>
+                    <Grid VerticalAlignment="Center" Width="21" Height="11">
+                        <Path Data="M 2,0.5 H 16.5 A 1.5,1.5 0 0 1 18,2 V 9 A 1.5,1.5 0 0 1 16.5,10.5 H 2 A 1.5,1.5 0 0 1 0.5,9 V 2 A 1.5,1.5 0 0 1 2,0.5 Z"
+                              Stroke="#77FFFFFF"
+                              StrokeThickness="1"
+                              Fill="#12FFFFFF"/>
+                        <Path Data="M 19,3.5 H 19.6 A 0.8,0.8 0 0 1 20.4,4.3 V 6.7 A 0.8,0.8 0 0 1 19.6,7.5 H 19 Z"
+                              Fill="#77FFFFFF"/>
+                        <Border Name="BarHeaderBatteryLevel"
+                                Background="#FF38BDF8"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="2,0,0,0"
+                                Height="7"
+                                Width="14.5"
+                                CornerRadius="1"/>
+                        <Path Name="IconHeaderCharging"
+                              Data="M 7,1 L 2,8 H 6.5 L 5,15 L 12,7 H 7.2 Z"
+                              Fill="White"
+                              Stroke="#CC000000"
+                              StrokeThickness="0.6"
+                              Width="7" Height="9"
+                              Stretch="Uniform"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Margin="-1.5,0,0,0"
+                              Visibility="Collapsed"/>
+                    </Grid>
+                </StackPanel>
+            </Grid>
 
             <Grid Grid.Row="1" Margin="0,2,0,4">
                 <Grid.ColumnDefinitions>
@@ -334,37 +449,42 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Width="44" Height="44" Background="#15FFFFFF" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="6" Margin="4,0,12,0">
+                <Border Grid.Column="0" Width="46" Height="46" Background="#14FFFFFF" BorderBrush="{StaticResource IslandBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,10,0" ClipToBounds="True">
                     <Grid>
-                        <TextBlock Text="🎬" Foreground="#33FFFFFF" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Path Data="M 11,2 V 10.5 A 2.5,2.5 0 1 1 9,8.1 V 4.8 L 5,5.8 V 12 A 2.5,2.5 0 1 1 3,9.6 V 4 Z"
+                              Fill="#44FFFFFF"
+                              Width="16" Height="16"
+                              Stretch="Uniform"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"/>
                         <Image Name="ImgThumbnail" Stretch="UniformToFill"/>
                     </Grid>
                 </Border>
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" MinWidth="200">
-                    <TextBlock Name="IslandMediaText" Text="Loading Content Stream..." Foreground="White" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Name="IslandArtistText" Text="Channel / Content Creator" Foreground="#88FFFFFF" FontSize="11" FontWeight="Normal" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Name="IslandMediaText" Text="Loading Content Stream..." Foreground="{StaticResource IslandPrimaryTextBrush}" FontFamily="{StaticResource IslandFontFamily}" FontSize="14.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Name="IslandArtistText" Text="Channel / Content Creator" Foreground="{StaticResource IslandSecondaryTextBrush}" FontFamily="{StaticResource IslandFontFamily}" FontSize="12.5" FontWeight="Normal" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
             </Grid>
 
             <!-- Timeline Slider -->
-            <Grid Name="TimelineContainer" Grid.Row="2" Margin="0,4,0,6" HorizontalAlignment="Center">
+            <Grid Name="TimelineContainer" Grid.Row="2" Margin="0,2,0,4" HorizontalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="40"/>
                     <ColumnDefinition Width="240"/>
                     <ColumnDefinition Width="40"/>
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Name="TxtCurrentTime" Grid.Column="0" Text="00:00" Foreground="#AAFFFFFF" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                <TextBlock Name="TxtCurrentTime" Grid.Column="0" Text="00:00" Foreground="{StaticResource IslandSecondaryTextBrush}" FontFamily="{StaticResource IslandFontFamily}" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 <Slider Name="MediaTimelineSlider" Grid.Column="1" Height="14" Minimum="0" Maximum="100" Value="0" Focusable="False" Style="{StaticResource PremiumSliderStyle}" PreviewMouseDown="Slider_PreviewMouseDown" Thumb.DragStarted="Slider_DragStarted" Thumb.DragCompleted="Slider_DragCompleted" VerticalAlignment="Center"/>
-                <TextBlock Name="TxtTotalTime" Grid.Column="2" Text="00:00" Foreground="#AAFFFFFF" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <TextBlock Name="TxtTotalTime" Grid.Column="2" Text="00:00" Foreground="{StaticResource IslandSecondaryTextBrush}" FontFamily="{StaticResource IslandFontFamily}" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
             </Grid>
 
             <!-- Postcard Media Controls -->
-            <StackPanel Name="MediaControlsPanel" Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,1,0,1">
-                <Button Content="-10s" Style="{StaticResource ControlButtonStyle}" Width="36" Height="30" Click="BtnBack10s_Click"/>
-                <Button Name="BtnPostcardPlayPause" Content="⏸" Style="{StaticResource PostcardPlayPauseButtonStyle}" Margin="24,0,24,0" Click="BtnPlayPause_Click"/>
-                <Button Content="+10s" Style="{StaticResource ControlButtonStyle}" Width="36" Height="30" Click="BtnForward10s_Click"/>
+            <StackPanel Name="MediaControlsPanel" Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,0">
+                <Button Content="-10s" Style="{StaticResource ControlButtonStyle}" Width="36" Height="36" Click="BtnBack10s_Click"/>
+                <Button Name="BtnPostcardPlayPause" Content="⏸" Style="{StaticResource PostcardPlayPauseButtonStyle}" Margin="18,0,18,0" Click="BtnPlayPause_Click"/>
+                <Button Content="+10s" Style="{StaticResource ControlButtonStyle}" Width="36" Height="36" Click="BtnForward10s_Click"/>
             </StackPanel>
         </Grid>
     </Grid>

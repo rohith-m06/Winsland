@@ -19,6 +19,7 @@ namespace Winsland
     {
         private PowerMonitor _powerMonitor;
         private MediaMonitor _mediaMonitor;
+        private NotificationMonitor _notificationMonitor;
 
         private IslandState _currentState = IslandState.Hidden;
         private string _lastActiveAppId = "";
@@ -33,6 +34,10 @@ namespace Winsland
         private bool _isPowerActive = true;
         private bool _deferMediaTrigger = false;
         private double _deferredMediaWidth = 0;
+        private bool _isInitialized = false;
+        private int _islandStateVersion = 0;
+
+        private int _activeModuleIndex = 0;
 
         private readonly System.Collections.Generic.List<IIslandModule> _modules = new();
         private readonly System.Collections.Generic.Dictionary<string, IIslandModule> _segmentNameToModule = new(StringComparer.OrdinalIgnoreCase);
@@ -42,10 +47,15 @@ namespace Winsland
         private DispatcherTimer _screenVisibilityCountdown;
         private DispatcherTimer _timelinePoller;
         private DispatcherTimer _ceilingMouseLeaveTimer;
+        private DispatcherTimer _browserMediaDebounceTimer;
+        private Action? _pendingBrowserMediaPopup;
 
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x00000020;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const int WM_MOUSEACTIVATE = 0x0021;
+        private const int MA_NOACTIVATE = 3;
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -61,12 +71,22 @@ namespace Winsland
             _screenVisibilityCountdown = new DispatcherTimer();
             _timelinePoller = new DispatcherTimer();
             _ceilingMouseLeaveTimer = new DispatcherTimer();
+            _browserMediaDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            _browserMediaDebounceTimer.Tick += (s, e) =>
+            {
+                _browserMediaDebounceTimer.Stop();
+                var action = _pendingBrowserMediaPopup;
+                _pendingBrowserMediaPopup = null;
+                action?.Invoke();
+            };
 
             SetupTimerArchitectures();
 
             // Dynamic size initialization
             this.Loaded += (s, e) => {
                 SetWindowSizeAndCenter(37, 18);
+                this.UpdateLayout();
+                _isInitialized = true;
                 _powerMonitor?.VerifyCurrentPowerState();
                 _mediaMonitor?.SyncActiveSessionProperties();
             };
@@ -77,7 +97,7 @@ namespace Winsland
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!this.IsLoaded) return;
+                    if (!_isInitialized || !this.IsLoaded) return;
 
                     dynamic p = packet;
                     var session = _mediaMonitor?.CurrentSession;
@@ -86,22 +106,35 @@ namespace Winsland
                     _isMediaActive = (session != null);
                     MediaView.SetActiveSessionState(_isMediaActive);
 
-                    string titleStr = ((string)p.Title);
-                    string upperTitle = titleStr.ToUpper();
+                    string titleStr = ((string)p.Title) ?? "";
+                    string artistStr = ((string)p.Artist) ?? "";
+                    string upperTitle = titleStr.Trim().ToUpperInvariant();
+                    string upperArtist = artistStr.Trim().ToUpperInvariant();
+                    bool isBrowserSession = IsBrowserAppId(currentAppId);
 
-                    if (upperTitle.StartsWith("AD ") || upperTitle.Contains("ADVERTISEMENT") || titleStr == "Advertisement")
+                    if (IsAdMedia(upperTitle, upperArtist))
                     {
+                        _browserMediaDebounceTimer.Stop();
+                        _pendingBrowserMediaPopup = null;
+                        if (_currentState != IslandState.Hidden && MediaView.Visibility == Visibility.Visible)
+                        {
+                            CollapseActiveIsland();
+                        }
                         return;
                     }
 
                     string cleanedTitle = Regex.Replace(titleStr, @"^\(\d+\)\s*", "").Trim().ToUpper();
                     if (cleanedTitle == "YOUTUBE" || cleanedTitle == "HOME - YOUTUBE" || cleanedTitle == "SUBSCRIPTIONS - YOUTUBE")
                     {
+                        _browserMediaDebounceTimer.Stop();
+                        _pendingBrowserMediaPopup = null;
                         return;
                     }
 
                     if (string.IsNullOrEmpty(titleStr))
                     {
+                        _browserMediaDebounceTimer.Stop();
+                        _pendingBrowserMediaPopup = null;
                         _lastCleanedTrackTitle = "";
                         _lastActiveAppId = "";
                         _lastTrackTitle = "";
@@ -116,8 +149,24 @@ namespace Winsland
                     if (session != null)
                     {
                         var timeline = session.GetTimelineProperties();
-                        if ((timeline == null || timeline.EndTime.TotalSeconds <= 0) && !p.IsPlaying)
+                        double endSeconds = timeline?.EndTime.TotalSeconds ?? 0;
+
+                        if (endSeconds <= 0 && (!p.IsPlaying || (isBrowserSession && string.IsNullOrWhiteSpace(artistStr))))
                         {
+                            _browserMediaDebounceTimer.Stop();
+                            _pendingBrowserMediaPopup = null;
+                            return;
+                        }
+
+                        // YouTube pre-roll/mid-roll ads often report <= 45s with no channel/artist
+                        if (isBrowserSession && endSeconds > 0 && endSeconds <= 45 && string.IsNullOrWhiteSpace(artistStr))
+                        {
+                            _browserMediaDebounceTimer.Stop();
+                            _pendingBrowserMediaPopup = null;
+                            if (_currentState != IslandState.Hidden && MediaView.Visibility == Visibility.Visible)
+                            {
+                                CollapseActiveIsland();
+                            }
                             return;
                         }
                     }
@@ -136,32 +185,51 @@ namespace Winsland
 
                     if (shouldPopUp)
                     {
-                        _lastCleanedTrackTitle = cleanedTitle;
-                        _lastActiveAppId = currentAppId;
-                        _lastTrackTitle = p.Title;
-                        _lastArtist = p.Artist;
-
-                        ExecuteNotchRetract(instantly: true);
-
-                        if (BatteryView.Visibility == Visibility.Visible)
+                        Action showMediaPill = () =>
                         {
+                            if (!_isInitialized || !this.IsLoaded) return;
+
+                            _lastCleanedTrackTitle = cleanedTitle;
+                            _lastActiveAppId = currentAppId;
+                            _lastTrackTitle = p.Title;
+                            _lastArtist = p.Artist;
+
+                            ExecuteNotchRetract(instantly: true);
+
+                            if (BatteryView.Visibility == Visibility.Visible)
+                            {
+                                MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying, p.Thumbnail);
+                                MediaView.ApplyInterfaceState(showDetailedPostcard: false);
+                                _deferredMediaWidth = MediaView.MeasureDesiredPillWidth();
+                                _deferMediaTrigger = true;
+                                return;
+                            }
+
+                            BatteryView.Visibility = Visibility.Collapsed;
+                            WhatsAppView.Visibility = Visibility.Collapsed;
+                            IdleStatusView.Visibility = Visibility.Collapsed;
+                            MediaView.Visibility = Visibility.Visible;
                             MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying, p.Thumbnail);
                             MediaView.ApplyInterfaceState(showDetailedPostcard: false);
-                            _deferredMediaWidth = MediaView.MeasureDesiredPillWidth();
-                            _deferMediaTrigger = true;
-                            return;
+
+                            _timelinePoller.Stop();
+
+                            double cleanWidth = MediaView.MeasureDesiredPillWidth();
+
+                            TriggerIslandEngagement(cleanWidth, 54, 6000);
+                        };
+
+                        if (isBrowserSession)
+                        {
+                            // Debounce 1.2s so quick YouTube Home thumbnail hover previews don't pop up the island
+                            _browserMediaDebounceTimer.Stop();
+                            _pendingBrowserMediaPopup = showMediaPill;
+                            _browserMediaDebounceTimer.Start();
                         }
-
-                        BatteryView.Visibility = Visibility.Collapsed;
-                        MediaView.Visibility = Visibility.Visible;
-                        MediaView.UpdateMediaDetails(p.Title, p.Artist, p.IsPlaying, p.Thumbnail);
-                        MediaView.ApplyInterfaceState(showDetailedPostcard: false);
-
-                        _timelinePoller.Stop();
-
-                        double cleanWidth = MediaView.MeasureDesiredPillWidth();
-
-                        TriggerIslandEngagement(cleanWidth, 54, 6000);
+                        else
+                        {
+                            showMediaPill();
+                        }
                     }
                     else
                     {
@@ -195,8 +263,12 @@ namespace Winsland
 
             _powerMonitor = new PowerMonitor((packet) =>
             {
+                if (!_isInitialized || !this.IsLoaded) return;
                 bool chargingRemoved = (_lastChargingState == true && !packet.IsCharging);
                 _lastChargingState = packet.IsCharging;
+                MediaView.UpdateHeaderPower(packet.IsCharging, packet.BatteryPercentage);
+                WhatsAppView.UpdateHeaderPower(packet.IsCharging, packet.BatteryPercentage);
+                IdleStatusView.UpdatePower(packet.IsCharging, packet.BatteryPercentage);
 
                 bool explicitlyShouldAlert = packet.IsCharging || packet.BatteryPercentage <= 30 || chargingRemoved;
                 _isPowerActive = explicitlyShouldAlert;
@@ -207,6 +279,8 @@ namespace Winsland
                     ExecuteNotchRetract(instantly: true); // Force hide semicircle notch
 
                     MediaView.Visibility = Visibility.Collapsed;
+                    WhatsAppView.Visibility = Visibility.Collapsed;
+                    IdleStatusView.Visibility = Visibility.Collapsed;
                     BatteryView.Visibility = Visibility.Visible;
                     BatteryView.UpdatePowerDisplay(packet.IsCharging, packet.BatteryPercentage);
 
@@ -217,23 +291,237 @@ namespace Winsland
                 }
             });
 
+            _notificationMonitor = new NotificationMonitor((packet) =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_isInitialized || !this.IsLoaded) return;
+
+                    _timelinePoller.Stop();
+                    ExecuteNotchRetract(instantly: true);
+
+                    BatteryView.Visibility = Visibility.Collapsed;
+                    MediaView.Visibility = Visibility.Collapsed;
+                    IdleStatusView.Visibility = Visibility.Collapsed;
+                    WhatsAppView.Visibility = Visibility.Visible;
+                    WhatsAppView.UpdateMessage(packet);
+
+                    double cleanWidth = WhatsAppView.MeasureDesiredPillWidth();
+                    TriggerIslandEngagement(cleanWidth, 54, 7000);
+                }));
+            });
+
+            WhatsAppView.LinkNotificationMonitor(_notificationMonitor);
+            WhatsAppView.ReplySubmitted += () => CollapseActiveIsland();
+
             BatteryView.UpdatePowerDisplay(isCharging: false, percentage: 100);
+            MediaView.UpdateHeaderPower(isCharging: false, percentage: 100);
+            WhatsAppView.UpdateHeaderPower(isCharging: false, percentage: 100);
+            IdleStatusView.UpdatePower(isCharging: false, percentage: 100);
 
             RegisterModule(BatteryView);
+            RegisterModule(WhatsAppView);
             RegisterModule(MediaView);
 
             this.Closed += (s, e) =>
             {
                 _powerMonitor?.Disconnect();
                 _mediaMonitor?.Disconnect();
+                _notificationMonitor?.Disconnect();
                 Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
             };
+        }
+
+        private static bool IsBrowserAppId(string appId)
+        {
+            if (string.IsNullOrWhiteSpace(appId)) return false;
+            return appId.Contains("chrome", StringComparison.OrdinalIgnoreCase) ||
+                   appId.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
+                   appId.Contains("brave", StringComparison.OrdinalIgnoreCase) ||
+                   appId.Contains("firefox", StringComparison.OrdinalIgnoreCase) ||
+                   appId.Contains("opera", StringComparison.OrdinalIgnoreCase) ||
+                   appId.Contains("vivaldi", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAdMedia(string upperTitle, string upperArtist)
+        {
+            return upperTitle.StartsWith("AD ") ||
+                   upperTitle.StartsWith("AD:") ||
+                   upperTitle.StartsWith("AD ·") ||
+                   upperTitle.StartsWith("AD •") ||
+                   upperTitle.Contains("ADVERTISEMENT") ||
+                   upperTitle.Contains("SPONSORED") ||
+                   upperTitle.Contains("VIDEO WILL PLAY AFTER AD") ||
+                   upperArtist == "ADVERTISEMENT" ||
+                   upperArtist == "SPONSORED";
         }
 
         private void RegisterModule(IIslandModule module)
         {
             _modules.Add(module);
             _segmentNameToModule[module.Name] = module;
+        }
+
+        private System.Collections.Generic.List<IIslandModule> GetOrderedModules()
+        {
+            // Only include genuinely active modules (e.g., Media, Timer); Battery shows only on power-state alerts
+            var ordered = new System.Collections.Generic.List<IIslandModule>();
+            foreach (var m in _modules)
+            {
+                if (m == BatteryView) continue;
+                if (m.IsActive && !ordered.Contains(m))
+                    ordered.Add(m);
+            }
+            return ordered;
+        }
+
+        private void UpdatePageIndicator(int activeIndex, int totalCount)
+        {
+            if (totalCount <= 1)
+            {
+                PageIndicatorPanel.Visibility = Visibility.Collapsed;
+                PageIndicatorPanel.Children.Clear();
+                return;
+            }
+
+            PageIndicatorPanel.Children.Clear();
+            for (int i = 0; i < totalCount; i++)
+            {
+                bool isActive = (i == activeIndex);
+                var dot = new Border
+                {
+                    Width = 4,
+                    Height = isActive ? 10 : 4,
+                    CornerRadius = new CornerRadius(2),
+                    Margin = new Thickness(0, 2, 0, 2),
+                    Background = new SolidColorBrush(isActive
+                        ? System.Windows.Media.Color.FromArgb(0xFF, 0x38, 0xBD, 0xF8)
+                        : System.Windows.Media.Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF))
+                };
+                PageIndicatorPanel.Children.Add(dot);
+            }
+            PageIndicatorPanel.Visibility = Visibility.Visible;
+        }
+
+        private void AnimateModuleScrollEntrance(FrameworkElement visual, int scrollDirection)
+        {
+            if (scrollDirection == 0) return;
+
+            var translate = visual.RenderTransform as TranslateTransform;
+            if (translate == null)
+            {
+                translate = new TranslateTransform();
+                visual.RenderTransform = translate;
+            }
+
+            double startY = scrollDirection > 0 ? 18.0 : -18.0;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(220);
+
+            translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0.0, duration) { EasingFunction = ease });
+            visual.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.0, 1.0, duration) { EasingFunction = ease });
+        }
+
+        private void OpenModuleCard(IIslandModule module, int lifespanMs, int scrollDirection = 0)
+        {
+            _islandStateVersion++;
+            bool wasHidden = (_currentState == IslandState.Hidden);
+            IdleStatusView.Visibility = Visibility.Collapsed;
+            foreach (var m in _modules)
+            {
+                if (m != module)
+                    m.Visual.Visibility = Visibility.Collapsed;
+            }
+
+            module.Visual.Visibility = Visibility.Visible;
+            ExecuteNotchRetract(instantly: true);
+            _currentState = IslandState.ActivePill;
+
+            var ordered = GetOrderedModules();
+            int idx = ordered.IndexOf(module);
+            UpdatePageIndicator(idx >= 0 ? idx : 0, ordered.Count);
+
+            if (module == MediaView || module == WhatsAppView)
+            {
+                if (module == MediaView)
+                {
+                    _timelinePoller.Start();
+                    MediaView.UpdateMediaDetails(_lastTrackTitle, _lastArtist, _lastPlayState, null);
+                    MediaView.ApplyInterfaceState(showDetailedPostcard: true, instant: wasHidden);
+                }
+                else
+                {
+                    _timelinePoller.Stop();
+                    WhatsAppView.ApplyInterfaceState(showDetailedPostcard: true);
+                }
+
+                if (wasHidden)
+                {
+                    SetWindowSizeAndCenter(390, 210);
+                    IslandCapsule.BeginAnimation(Border.WidthProperty, null);
+                    IslandCapsule.BeginAnimation(Border.HeightProperty, null);
+                    IslandCapsule.Width = 370;
+                    IslandCapsule.Height = double.NaN;
+
+                    var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, null);
+                    CapsuleTranslation.Y = 0;
+                    TimeSpan enterDuration = TimeSpan.FromMilliseconds(450);
+                    CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.0, 1.0, enterDuration) { EasingFunction = easeOut });
+                    CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.0, 1.0, enterDuration) { EasingFunction = easeOut });
+                }
+                else
+                {
+                    AnimateWindowBounds(390, 210, TimeSpan.FromMilliseconds(260));
+                    AnimateIslandTransform(0, 370, double.NaN);
+                }
+
+                StartAmbientSweep();
+                _screenVisibilityCountdown.Stop();
+                _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(lifespanMs);
+                _screenVisibilityCountdown.Start();
+            }
+            else
+            {
+                _timelinePoller.Stop();
+                module.ResetToPillState();
+                double targetWidth = module.MeasureDesiredPillWidth();
+                TriggerIslandEngagement(targetWidth, 54, lifespanMs);
+            }
+
+            AnimateModuleScrollEntrance(module.Visual, scrollDirection);
+            module.AlertHandled();
+        }
+
+        private void OpenPostcardFromNotch()
+        {
+            var ordered = GetOrderedModules();
+            if (ordered.Count == 0)
+            {
+                foreach (var m in _modules)
+                    m.Visual.Visibility = Visibility.Collapsed;
+
+                IdleStatusView.Visibility = Visibility.Visible;
+                UpdatePageIndicator(0, 0);
+                double idleWidth = IdleStatusView.MeasureDesiredPillWidth();
+                TriggerIslandEngagement(idleWidth, 42, 4500);
+                return;
+            }
+
+            _activeModuleIndex = 0;
+            OpenModuleCard(ordered[0], 6000);
+        }
+
+        private void IslandCapsule_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_currentState != IslandState.ActivePill) return;
+            var ordered = GetOrderedModules();
+            if (ordered.Count <= 1) return;
+
+            int step = e.Delta < 0 ? 1 : -1;
+            _activeModuleIndex = (_activeModuleIndex + step + ordered.Count) % ordered.Count;
+            e.Handled = true;
+            OpenModuleCard(ordered[_activeModuleIndex], 6000, scrollDirection: step);
         }
 
         private void ActivateModule(IIslandModule module, int lifespanMs)
@@ -288,6 +576,11 @@ namespace Winsland
                 e.Handled = true;
                 ExecutePillToPostcardMorph();
             }
+            else if (_currentState == IslandState.ActivePill && WhatsAppView.Visibility == Visibility.Visible && !WhatsAppView.IsDetailedModeActive)
+            {
+                e.Handled = true;
+                OpenModuleCard(WhatsAppView, 10000);
+            }
         }
 
         public void ExecutePillToPostcardMorph()
@@ -335,7 +628,7 @@ namespace Winsland
             {
                 _notchHoverDwellTimer.Stop();
                 if (_currentState == IslandState.Hidden)
-                    ConfigureAndShowCeilingMenu();
+                    OpenPostcardFromNotch();
             };
 
             _selectionDwellTimer.Interval = TimeSpan.FromSeconds(1.8);
@@ -445,6 +738,7 @@ namespace Winsland
             _screenVisibilityCountdown.Stop();
             _timelinePoller.Stop();
             _currentState = IslandState.Hidden;
+            int collapseVersion = ++_islandStateVersion;
 
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseIn };
             TimeSpan duration = TimeSpan.FromMilliseconds(500);
@@ -454,9 +748,14 @@ namespace Winsland
 
             squeezeY.Completed += (snd, args) =>
             {
+                if (collapseVersion != _islandStateVersion) return;
+
                 BatteryView.Visibility = Visibility.Collapsed;
                 MediaView.Visibility = Visibility.Collapsed;
+                WhatsAppView.Visibility = Visibility.Collapsed;
+                IdleStatusView.Visibility = Visibility.Collapsed;
                 MediaView.ForceCapsuleCollapse();
+                WhatsAppView.ResetToPillState();
 
                 CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
                 CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
@@ -466,6 +765,11 @@ namespace Winsland
                 CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, null);
                 CapsuleTranslation.Y = -65;
 
+                IslandCapsule.BeginAnimation(UIElement.OpacityProperty, null);
+                IslandCapsule.Opacity = 1.0;
+
+                StopAmbientSweep();
+                UpdatePageIndicator(0, 0);
                 AnimateIslandTransform(-65, 35, 35);
                 ExecuteNotchRestore();
                 SetWindowSizeAndCenter(37, 18);
@@ -641,26 +945,36 @@ namespace Winsland
 
         public void TriggerIslandEngagement(double targetWidth, double targetHeight, int activeLifespanMs)
         {
+            _islandStateVersion++;
+            bool wasHidden = (_currentState == IslandState.Hidden);
             _currentState = IslandState.ActivePill;
             ExecuteNotchRetract(instantly: true);
 
-            double windowWidth = Math.Max(37, targetWidth + 16);
-            double windowHeight = 64;
-            AnimateWindowBounds(windowWidth, windowHeight, TimeSpan.FromMilliseconds(300));
+            double windowWidth = Math.Max(37, targetWidth + 24);
+            double windowHeight = targetHeight + 18;
 
-            var stretchX = new DoubleAnimation(0.2, 1.0, TimeSpan.FromMilliseconds(750))
+            if (wasHidden)
             {
-                EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }
-            };
-            var stretchY = new DoubleAnimation(0.2, 1.0, TimeSpan.FromMilliseconds(750))
+                SetWindowSizeAndCenter(windowWidth, windowHeight);
+                IslandCapsule.BeginAnimation(Border.WidthProperty, null);
+                IslandCapsule.BeginAnimation(Border.HeightProperty, null);
+                IslandCapsule.Width = targetWidth;
+                IslandCapsule.Height = targetHeight;
+
+                var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                CapsuleTranslation.BeginAnimation(TranslateTransform.YProperty, null);
+                CapsuleTranslation.Y = 0;
+                TimeSpan enterDuration = TimeSpan.FromMilliseconds(420);
+                CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.0, 1.0, enterDuration) { EasingFunction = easeOut });
+                CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.0, 1.0, enterDuration) { EasingFunction = easeOut });
+            }
+            else
             {
-                EasingFunction = new BackEase { Amplitude = 0.6, EasingMode = EasingMode.EaseOut }
-            };
+                AnimateWindowBounds(windowWidth, windowHeight, TimeSpan.FromMilliseconds(260));
+                AnimateIslandTransform(0, targetWidth, targetHeight);
+            }
 
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleXProperty, stretchX);
-            CapsuleScale.BeginAnimation(ScaleTransform.ScaleYProperty, stretchY);
-
-            AnimateIslandTransform(0, targetWidth, targetHeight);
+            StartAmbientSweep();
             _screenVisibilityCountdown.Stop(); _screenVisibilityCountdown.Interval = TimeSpan.FromMilliseconds(activeLifespanMs); _screenVisibilityCountdown.Start();
         }
 
@@ -689,12 +1003,57 @@ namespace Winsland
             }
         }
 
+        private void StartAmbientSweep()
+        {
+            AmbientGlowLayer.Visibility = Visibility.Visible;
+            var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+
+            // Non-matching durations create an organic, non-repeating aurora drift
+            AuroraSkyTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-0.35, 0.32, TimeSpan.FromSeconds(4.7)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+            AuroraSkyTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-0.22, 0.25, TimeSpan.FromSeconds(6.1)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+            AuroraSkyScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.85, 1.30, TimeSpan.FromSeconds(5.3)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+
+            AuroraNavyTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.35, -0.30, TimeSpan.FromSeconds(5.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+            AuroraNavyTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.25, -0.20, TimeSpan.FromSeconds(4.3)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+            AuroraNavyScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, 1.35, TimeSpan.FromSeconds(7.1)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+        }
+
+        private void StopAmbientSweep()
+        {
+            AuroraSkyTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            AuroraSkyTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            AuroraSkyScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            AuroraNavyTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            AuroraNavyTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            AuroraNavyScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            AmbientGlowLayer.Visibility = Visibility.Collapsed;
+        }
+
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+            HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_MOUSEACTIVATE)
+            {
+                // Allow activation only when clicking the WhatsApp reply TextBox so the user can type
+                if (WhatsAppView.Visibility == Visibility.Visible &&
+                    WhatsAppView.IsDetailedModeActive &&
+                    WhatsAppView.TxtReplyInput.IsMouseOver)
+                {
+                    return IntPtr.Zero;
+                }
+
+                handled = true;
+                return new IntPtr(MA_NOACTIVATE);
+            }
+            return IntPtr.Zero;
         }
 
         private void SystemEvents_DisplaySettingsChanged(object? sender, EventArgs e)

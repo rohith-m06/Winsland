@@ -30,20 +30,40 @@ namespace Winsland
 
             TxtBatteryPercentage.Text = $"{_batteryPercentage}%";
 
+            System.Windows.Media.Color levelColor;
             if (isCharging)
             {
-                TxtBatteryStatus.Text = "⚡ Charging";
-                BarBatteryLevel.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x00, 0xE6, 0x76));
+                TxtBatteryStatus.Text = "Charging";
+                IconChargingBolt.Visibility = Visibility.Visible;
+                IconBatteryAlert.Visibility = Visibility.Collapsed;
+                levelColor = System.Windows.Media.Color.FromRgb(0x00, 0xE6, 0x76); // Emerald Green
             }
             else
             {
-                TxtBatteryStatus.Text = _batteryPercentage <= 30 ? "⚠️ Battery Level Low" : "Battery Operating";
+                IconChargingBolt.Visibility = Visibility.Collapsed;
+                bool isLow = _batteryPercentage <= 20;
+                IconBatteryAlert.Visibility = isLow ? Visibility.Visible : Visibility.Collapsed;
+                TxtBatteryStatus.Text = _batteryPercentage <= 30 ? "Battery Low" : "On Battery";
 
-                if (_batteryPercentage <= 30)
+                if (isLow)
                 {
-                    BarBatteryLevel.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0x17, 0x44));
+                    levelColor = System.Windows.Media.Color.FromRgb(0xFF, 0x3B, 0x30); // Red
+                }
+                else if (_batteryPercentage <= 50)
+                {
+                    levelColor = System.Windows.Media.Color.FromRgb(0xFF, 0xAB, 0x00); // Amber
+                }
+                else
+                {
+                    levelColor = System.Windows.Media.Color.FromRgb(0x38, 0xBD, 0xF8); // Sky Blue
                 }
             }
+
+            var accentBrush = new System.Windows.Media.SolidColorBrush(levelColor);
+            BarBatteryLevel.Background = accentBrush;
+            TxtBatteryPercentage.Foreground = isCharging || _batteryPercentage <= 20
+                ? accentBrush
+                : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
 
             double maxWidth = 17.0;
             double targetWidth = (_batteryPercentage / 100.0) * maxWidth;
